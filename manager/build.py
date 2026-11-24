@@ -49,7 +49,9 @@ done
 """
 
 RUNTIME_CHECK = """
-[ "$(id -u)" -ne 0 ]
+[ "$(id -un)" = kali ]
+[ "$(id -u)" -eq 10001 ]
+[ "$(id -g)" -eq 10001 ]
 [ "$PWD" = /workspace ]
 [ "$(command -v python3)" = /usr/bin/python3 ]
 /usr/bin/python3 -I -c 'import json; assert json.loads("42") == 42'

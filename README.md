@@ -29,6 +29,8 @@ v0.7.0 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 具备 Docker 和 Buildx 时，`make build` 构建并验收 `kali-tool-images:core-0.7.0`。构建验收检查直接工具的安装版本，并执行工具的版本或帮助命令。构建完成后可使用 `make run` 进入 Core、`make inventory` 查看实测 JSON、`make docs` 生成工具总览。构建和提交 Git 都只使用本地产物。发布需单独授权及显式执行。
 
+容器默认以非特权用户 `kali` 运行，UID 和 GID 均为 `10001`。默认工作目录为 `/workspace`。
+
 `conda` 使用 `/opt/conda`。按需将自建环境放在可写目录。系统 Python 仍可通过 `/usr/bin/python3` 使用。镜像内的 `ktools list` 和 `ktools verify` 查询及复核渗透测试工具。用 `ktools info --external legacy` 查询预留的外部运行接口，默认返回 `not_configured`。
 
 ## 扩展工具

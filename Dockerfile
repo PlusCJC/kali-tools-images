@@ -24,8 +24,11 @@ COPY --from=recipe-build /opt/kali-pentest/tools/ /opt/kali-pentest/tools/
 COPY --from=recipe-build /opt/kali-pentest/links/ /usr/local/bin/
 COPY --from=recipe-build /opt/kali-pentest/environments/ /opt/kali-pentest/environments/
 
-RUN install -d -m 0755 /opt/kali-pentest/inventory /opt/kali-pentest/home \
-    && install -d -m 0755 -o 10001 -g 10001 /workspace /opt/kali-pentest/home/tool \
+RUN groupadd --gid 10001 kali \
+    && useradd --uid 10001 --gid kali --no-create-home \
+        --home-dir /opt/kali-pentest/home/tool --shell /bin/bash kali \
+    && install -d -m 0755 /opt/kali-pentest/inventory /opt/kali-pentest/home \
+    && install -d -m 0755 -o kali -g kali /workspace /opt/kali-pentest/home/tool \
     && if [ -x /opt/conda/bin/conda ]; then ln -s /opt/conda/bin/conda /usr/local/bin/conda; fi
 
 # Use the Kali Nmap binary without its privileged wrapper or file capabilities.
@@ -37,7 +40,7 @@ RUN --network=none set -eu; \
     fi
 
 ENV HOME=/opt/kali-pentest/home/tool
-USER 10001:10001
+USER kali:kali
 WORKDIR /workspace
 RUN --network=none --mount=type=bind,source=verify-core.sh,target=/tmp/verify-core.sh \
     /bin/sh /tmp/verify-core.sh
@@ -46,6 +49,6 @@ USER root
 COPY --chmod=0444 tools.json /opt/kali-pentest/inventory/tools.json
 COPY --chmod=0555 ktools /usr/local/bin/ktools
 
-USER 10001:10001
+USER kali:kali
 ENTRYPOINT []
 CMD ["/bin/sh"]
