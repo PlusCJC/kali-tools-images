@@ -15,6 +15,7 @@ __pycache__/
 /.cache/
 /.tmp/
 /inventory/
+/locks/tools.lock.candidate.json
 
 # 本地发布镜像归档
 /releases/**/*.tar

@@ -1,0 +1,15 @@
+schema_version: 1
+base:
+  image: docker.io/kalilinux/kali-rolling:latest
+targets:
+  core:
+    platforms: [linux/amd64]
+    profiles: [core]
+    lifecycles: [active]
+tools:
+  - id: jq
+    category: data
+    source: {type: apt}
+    profiles: [core]
+    runtime: {entrypoint: [jq]}
+    verify: {type: command, command: [jq, --version]}
