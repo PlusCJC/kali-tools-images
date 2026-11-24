@@ -65,3 +65,11 @@ Legacy 目标用 `kind: legacy` 声明，可覆盖 `base.image` 并选择自己�
 镜像内的 `ktools` 使用标准库 Python，解释器进入对应目标的 APT 锁。可用 `list --category data`、`info jq`、`search jq`、`version jq` 和 `export --json` 读取资产清单。`ktools verify [工具 ID]` 在当前容器中复核入口、虚拟环境和软件包版本，单独输出结果。复核失败时返回非零退出码，镜像内的构建记录保持原值。
 
 宿主执行 `make docs`，为每个目标和平台选取最近导出的清单并生成 `docs/TOOLS.md`。表中的部署状态为 `unknown`，因为构建结果和宿主实际部署状态由不同来源记录。直接查询历史资产时使用 `python3 -m manager.inventory --manifest <清单路径> list`。
+
+## 更新巡检与本地发布
+
+`make check-update TARGET=core` 生成候选锁差异。这个目标会重新查询配置的来源，保存候选锁供审核。正式构建读取已审核锁。
+
+`make release VERSION=0.5.0 BUILD_VERSION=0.4.0` 复核已验收镜像的实际资产，按原 Image ID 保存 OCI 归档，记录平台 manifest Digest、Git Commit、镜像 SHA-256、锁和验收结果。默认发布三个目标，可通过 `TARGETS='core legacy'` 指定镜像组合。Git 工作区应干净，且本次构建使用的锁应已提交。
+
+`make replay VERSION=0.5.0` 校验并加载历史归档，然后启动镜像复核。`make rollback VERSION=0.5.0` 在所有目标通过同样检查后切换 `releases/stable.json`。实验数据与运行中的容器由宿主管理，使用发布记录中的 Image ID 启动对应版本。

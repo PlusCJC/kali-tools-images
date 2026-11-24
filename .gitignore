@@ -17,6 +17,8 @@ __pycache__/
 /inventory/
 /docs/TOOLS.md
 /locks/*.candidate.json
+/releases/.release.lock
+/releases/stable.json
 
 # 本地发布镜像归档
 /releases/**/*.tar
