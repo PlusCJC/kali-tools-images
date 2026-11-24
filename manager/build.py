@@ -115,10 +115,9 @@ def runtime_packages(tools):
 
 
 def lock_paths(target):
-    if target == "core":
-        return LOCK, CANDIDATE
-    path = LOCK.with_name(f"{target}.{LOCK.name}")
-    return path, path.with_name(f"{path.stem}.candidate.json")
+    if target != "core":
+        raise ValueError(f"{target}: Core is the only build target")
+    return LOCK, CANDIDATE
 
 
 def parse_apt_metadata(output, specs):
@@ -152,7 +151,7 @@ def parse_apt_metadata(output, specs):
     return packages
 
 
-def generate_lock(image, tools, target="core"):
+def generate_lock(image, tools, target="core", *, external_runtimes=None):
     approved, candidate = lock_paths(target)
     previous_text = approved.read_text(encoding="utf-8") if approved.exists() else ""
     previous = json.loads(previous_text) if previous_text else {}
@@ -179,6 +178,7 @@ def generate_lock(image, tools, target="core"):
         "inputs_sha256": input_digest(image, tools, target),
         "packages": packages,
         "sources": external,
+        "external_runtimes": external_runtimes,
     }
     write_lock(candidate, lock)
     sys.stdout.writelines(difflib.unified_diff(
@@ -188,7 +188,7 @@ def generate_lock(image, tools, target="core"):
     print(f"Candidate saved to {candidate.relative_to(ROOT)}")
 
 
-def validated_lock(path, image, tools, target="core"):
+def validated_lock(path, image, tools, target="core", *, external_runtimes=None):
     if not path.exists():
         raise ValueError(f"{path.name} is missing; generate and review a candidate with make lock TARGET={target}")
     lock = json.loads(path.read_text(encoding="utf-8"))
@@ -196,7 +196,10 @@ def validated_lock(path, image, tools, target="core"):
         lock.get("schema_version"), lock.get("target"), lock.get("platform")
     ) != (1, target, PLATFORM):
         raise ValueError(f"{path.name}: expected a v1 lock for {target} ({PLATFORM})")
-    if lock.get("inputs_sha256") != input_digest(image, tools, target):
+    if (
+        lock.get("inputs_sha256") != input_digest(image, tools, target)
+        or lock.get("external_runtimes") != external_runtimes
+    ):
         raise ValueError(f"{path.name}: build inputs changed; run make lock TARGET={target} and review the new candidate")
     source = image.split("@", 1)[0]
     matching(lock.get("base_image"), rf"{re.escape(source)}@sha256:{SHA256}", "locked base image")
@@ -294,6 +297,7 @@ def prepare_context(context, lock, tools):
     (context / "verify-core.sh").chmod(0o644)
     (context / "tools.json").write_text(json_text({
         "schema_version": 1, "platform": PLATFORM, "target": lock["target"], "tools": records,
+        "external_runtimes": lock.get("external_runtimes") or {"legacy": {"status": "not_configured", "tools": []}},
     }), encoding="utf-8")
 
 
@@ -356,18 +360,18 @@ def main():
     parser.add_argument("--image")
     args = parser.parse_args()
     try:
-        image, tools = load_registry(target=args.target)
+        image, tools, external = load_registry(target=args.target)
         approved, candidate = lock_paths(args.target)
         if args.action == "check":
             print(f"{args.target} ({PLATFORM}): {', '.join(tool['tool_id'] for tool in tools) or 'no tools selected'}")
         elif args.action == "lock":
-            generate_lock(image, tools, args.target)
+            generate_lock(image, tools, args.target, external_runtimes=external)
         elif args.action == "approve-lock":
-            write_lock(approved, validated_lock(candidate, image, tools, args.target))
+            write_lock(approved, validated_lock(candidate, image, tools, args.target, external_runtimes=external))
             print(f"Approved lock saved to {approved.relative_to(ROOT)}")
         else:
-            output = args.image or f"kali-tool-images:{args.target}-0.4.0"
-            build_image(output, validated_lock(approved, image, tools, args.target), tools)
+            output = args.image or "kali-tool-images:core-0.6.0"
+            build_image(output, validated_lock(approved, image, tools, args.target, external_runtimes=external), tools)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")
 

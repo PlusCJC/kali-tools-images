@@ -62,17 +62,15 @@ def https_url(value, location):
     return value
 
 
-def normalize_tool(tool, tool_id, lifecycle, location, *, target_kind="standard"):
+def normalize_tool(tool, tool_id, lifecycle, location):
     source = mapping(tool.get("source"), "type package url sha256", f"{location}.source")
     version = mapping(tool.get("version", {}), "tracking ref", f"{location}.version")
     install = mapping(tool.get("install", {}), "type", f"{location}.install")
     runtime = mapping(tool.get("runtime"), "type entrypoint python", f"{location}.runtime")
     update = mapping(tool.get("update", {}), "policy", f"{location}.update")
     runtime_type = runtime.get("type", "native")
-    if runtime_type not in ("native", "python-venv", "container"):
-        raise ValueError(f"{location}.runtime.type: expected native, python-venv or container")
-    if runtime_type == "container" and target_kind != "legacy":
-        raise ValueError(f"{location}: container runtime requires a legacy target")
+    if runtime_type not in ("native", "python-venv"):
+        raise ValueError(f"{location}.runtime.type: expected native or python-venv")
 
     policy = update.get("policy", "review")
     if policy not in ("review", "pinned", "manual"):
@@ -154,35 +152,34 @@ def normalize_tool(tool, tool_id, lifecycle, location, *, target_kind="standard"
 
 
 def load_registry(path=CONFIG, target="core"):
-    config = mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "schema_version base targets tools assets", str(path))
-    if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
-        raise ValueError(f"{path}: expected schema_version: 1")
-    if config.get("assets"):
-        raise ValueError(f"{path}: external assets are not supported in v0.3.0")
-
+    config = mapping(
+        yaml.safe_load(path.read_text(encoding="utf-8")),
+        "schema_version base targets tools external_runtimes", str(path),
+    )
+    if type(config.get("schema_version")) is not int or config["schema_version"] != 2:
+        raise ValueError(f"{path}: expected schema_version: 2")
     base = mapping(config.get("base"), "image", "base")
-    default_image = matching(base.get("image"), IMAGE_REF, "base.image")
-    targets = config.get("targets")
-    if not isinstance(targets, dict) or target not in targets:
-        raise ValueError(f"targets: unknown target {target!r}")
-    known_profiles = set()
-    for target_id, raw in targets.items():
-        matching(target_id, r"[a-z0-9][a-z0-9-]*", "target ID")
-        entry = mapping(raw, "kind base platforms profiles lifecycles", f"targets.{target_id}")
-        known_profiles.update(strings(entry.get("profiles"), f"targets.{target_id}.profiles"))
-    selected_target = targets[target]
-    location = f"targets.{target}"
+    image = matching(base.get("image"), IMAGE_REF, "base.image")
+    if target != "core":
+        raise ValueError(f"targets: unknown target {target!r}; Core is the only build target")
+    targets = mapping(config.get("targets"), "core", "targets")
+    location = "targets.core"
+    selected_target = mapping(targets.get("core"), "platforms lifecycles", location)
     if selected_target.get("platforms") != [PLATFORM]:
         raise ValueError(f"{location}.platforms: expected [{PLATFORM}]")
-    profiles = set(selected_target["profiles"])
     lifecycles = set(strings(selected_target.get("lifecycles"), f"{location}.lifecycles"))
-    kind = selected_target.get("kind", "standard")
-    if lifecycles - LIFECYCLES or kind not in ("standard", "legacy"):
-        raise ValueError(f"{location}: invalid target kind or lifecycle")
-    if "legacy" in lifecycles and kind != "legacy":
-        raise ValueError(f"{location}: tools with a legacy lifecycle require a legacy target")
-    target_base = mapping(selected_target.get("base", {}), "image", f"{location}.base")
-    image = matching(target_base.get("image", default_image), IMAGE_REF, f"{location}.base.image")
+    if lifecycles - LIFECYCLES:
+        raise ValueError(f"{location}: invalid lifecycle")
+
+    external = mapping(config.get("external_runtimes", {}), "legacy", "external_runtimes")
+    legacy = {"status": "not_configured", "tools": []}
+    if "legacy" in external:
+        provider = mapping(external["legacy"], "platform digest", "external_runtimes.legacy")
+        legacy.update(
+            status="configured",
+            platform=matching(provider.get("platform"), r"linux/[a-z0-9]+", "Legacy platform"),
+            digest=matching(provider.get("digest"), f"sha256:{SHA256}", "Legacy digest"),
+        )
 
     if not isinstance(config.get("tools"), list):
         raise ValueError("tools: expected a list")
@@ -191,29 +188,34 @@ def load_registry(path=CONFIG, target="core"):
     for index, raw in enumerate(config["tools"]):
         location = f"tools[{index}]"
         tool = mapping(
-            raw, "id name category description enabled lifecycle source version install runtime verify update profiles",
+            raw, "id name category description enabled lifecycle source version install runtime verify update",
             location,
         )
         tool_id = matching(tool.get("id"), r"[a-z0-9][a-z0-9-]*", f"{location}.id")
         if tool_id in seen_ids:
             raise ValueError(f"{location}.id: duplicate tool {tool_id}")
         seen_ids.add(tool_id)
-        groups = set(strings(tool.get("profiles"), f"{location}.profiles"))
-        if groups - known_profiles:
-            raise ValueError(f"{location}.profiles: unknown profiles {', '.join(sorted(groups - known_profiles))}")
         lifecycle = tool.get("lifecycle", "active")
         enabled = tool.get("enabled", True)
         if type(enabled) is not bool or not isinstance(lifecycle, str) or lifecycle not in LIFECYCLES:
             raise ValueError(f"{location}: invalid enabled or lifecycle")
-        if enabled and groups & profiles and lifecycle in lifecycles and lifecycle != "archived":
-            selected.append(normalize_tool(tool, tool_id, lifecycle, location, target_kind=kind))
+        if not enabled or lifecycle == "archived":
+            continue
+        runtime = mapping(tool.get("runtime"), "type entrypoint python ref", f"{location}.runtime")
+        if runtime.get("type") == "external":
+            mapping(runtime, "type ref", f"{location}.runtime")
+            matching(runtime.get("ref"), "legacy", f"{location}.runtime.ref")
+            legacy["tools"].append(tool_id)
+        elif lifecycle in lifecycles:
+            selected.append(normalize_tool(tool, tool_id, lifecycle, location))
     staged_commands = [
         tool["entrypoint"][0] for tool in selected
         if tool["source_type"] != "apt" or tool["runtime_type"] == "python-venv"
     ]
     if len(staged_commands) != len(set(staged_commands)):
         raise ValueError("Selected custom installations and venv launchers must have distinct entrypoints")
-    return image, sorted(selected, key=lambda tool: tool["tool_id"])
+    legacy["tools"].sort()
+    return image, sorted(selected, key=lambda tool: tool["tool_id"]), {"legacy": legacy}
 
 
 def input_digest(image, tools, target="core"):

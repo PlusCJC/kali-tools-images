@@ -18,7 +18,8 @@ class CoreTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name)
         self.config = yaml.safe_load(registry.CONFIG.read_text(encoding="utf-8"))
-        self.image, self.tools = registry.load_registry()
+        self.config["tools"] = self.config["tools"][:1]
+        self.image, self.tools, self.external = self.registry_from(self.config)
         self.package = {
             "architecture": "amd64",
             "version": "1:1.8.0-1",
@@ -39,6 +40,7 @@ class CoreTests(unittest.TestCase):
             "base_image": f"{self.image}@sha256:{'b' * 64}",
             "inputs_sha256": registry.input_digest(self.image, self.tools),
             "packages": {"jq": self.package, "python3": self.package},
+            "external_runtimes": self.external,
         }
 
     def test_explicit_defaults_and_display_name_preserve_input_digest(self):
@@ -48,18 +50,18 @@ class CoreTests(unittest.TestCase):
         tool["runtime"]["type"] = "native"
         tool["install"] = {"type": "standard"}
         tool["update"] = {"policy": "review"}
-        image, tools = self.registry_from(self.config)
+        image, tools, _ = self.registry_from(self.config)
         self.assertEqual(tools[0]["name"], "jq JSON processor")
         self.assertEqual(registry.input_digest(image, tools), registry.input_digest(self.image, self.tools))
 
     def test_disabled_tool_is_excluded(self):
         self.config["tools"][0]["enabled"] = False
-        _, tools = self.registry_from(self.config)
+        _, tools, _ = self.registry_from(self.config)
         self.assertEqual(tools, [])
 
-    def test_rejects_unknown_profile(self):
-        self.config["tools"][0]["profiles"] = ["unknown"]
-        with self.assertRaisesRegex(ValueError, "unknown profiles"):
+    def test_rejects_additional_target(self):
+        self.config["targets"]["legacy"] = self.config["targets"]["core"]
+        with self.assertRaisesRegex(ValueError, "targets: expected a mapping with fields core"):
             self.registry_from(self.config)
 
     def test_parses_only_the_index_record_matching_the_artifact(self):
@@ -76,13 +78,13 @@ class CoreTests(unittest.TestCase):
     def test_build_rejects_stale_lock_before_docker(self):
         path = self.path / "tools.lock.json"
         build.write_lock(path, self.lock())
-        self.assertEqual(build.validated_lock(path, self.image, self.tools), self.lock())
+        self.assertEqual(build.validated_lock(path, self.image, self.tools, external_runtimes=self.external), self.lock())
 
         self.config["tools"][0]["verify"]["command"] = ["jq", "--help"]
-        image, tools = self.registry_from(self.config)
+        image, tools, external = self.registry_from(self.config)
         with (
             patch.object(build, "LOCK", path),
-            patch.object(build, "load_registry", return_value=(image, tools)),
+            patch.object(build, "load_registry", return_value=(image, tools, external)),
             patch.object(build, "docker") as docker,
             patch("sys.argv", ["build", "build"]),
             redirect_stderr(io.StringIO()) as stderr,

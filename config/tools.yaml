@@ -1,40 +1,13 @@
-schema_version: 1
+schema_version: 2
 base:
   image: docker.io/kalilinux/kali-rolling:latest
 targets:
   core:
     platforms: [linux/amd64]
-    profiles: [core]
     lifecycles: [active]
-  venv-demo:
-    platforms: [linux/amd64]
-    profiles: [core, venv-demo]
-    lifecycles: [active]
-  legacy:
-    kind: legacy
-    base: {image: "docker.io/library/debian:bookworm-slim"}
-    platforms: [linux/amd64]
-    profiles: [legacy]
-    lifecycles: [legacy]
 tools:
   - id: jq
     category: data
     source: {type: apt}
-    profiles: [core]
     runtime: {entrypoint: [jq]}
-    verify: {type: command, command: [jq, --version]}
-  - id: python-demo
-    category: runtime
-    source: {type: apt, package: python3}
-    profiles: [venv-demo]
-    runtime: {type: python-venv, python: "3", entrypoint: [python-demo]}
-    verify:
-      type: command
-      command: [python-demo, -c, "import sys; assert sys.prefix != sys.base_prefix"]
-  - id: legacy-jq
-    category: data
-    lifecycle: legacy
-    source: {type: apt, package: jq}
-    profiles: [legacy]
-    runtime: {type: container, entrypoint: [jq]}
     verify: {type: command, command: [jq, --version]}

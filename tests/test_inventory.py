@@ -24,7 +24,7 @@ def manifest(target, version):
 
 
 class InventoryTests(unittest.TestCase):
-    def test_docs_use_newest_inventory_per_target(self):
+    def test_docs_use_newest_core_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             cases = [("first", "core", "1.0", 1), ("latest", "core", "2.0", 2), ("other", "legacy", "1.1", 1)]
@@ -35,7 +35,7 @@ class InventoryTests(unittest.TestCase):
                 os.utime(path, (timestamp, timestamp))
             text = inventory.render_docs(inventory.select_inventories(root))
         self.assertIn("| core | linux/amd64 | jq | jq | data | 2.0 |", text)
-        self.assertIn("| legacy | linux/amd64 | jq | jq | data | 1.1 |", text)
+        self.assertNotIn("| legacy |", text)
         self.assertNotIn("| 1.0 |", text)
         self.assertIn("| unknown |", text)
 
@@ -58,3 +58,14 @@ class InventoryTests(unittest.TestCase):
             command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
             self.assertEqual(subprocess.check_output([*command, "version", "jq"], text=True), "1.2\n")
             self.assertEqual(json.loads(subprocess.check_output([*command, "export", "--json"], text=True)), expected)
+
+    def test_cli_queries_external_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tools.json"
+            expected = manifest("core", "1.2")
+            legacy = {"status": "not_configured", "tools": []}
+            expected["external_runtimes"] = {"legacy": legacy}
+            path.write_text(json.dumps(expected))
+            command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
+            self.assertEqual(json.loads(subprocess.check_output([*command, "info", "--external", "legacy"])), legacy)
+            self.assertEqual(json.loads(subprocess.check_output([*command, "export", "--json"])), expected)

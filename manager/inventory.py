@@ -62,7 +62,7 @@ def verify_tool(tool):
 
 def select_inventories(root):
     latest = {}
-    for path in root.glob("*/*/*/tools.json"):
+    for path in root.glob("*/core/*/tools.json"):
         manifest = read_manifest(path)
         key = manifest["target"], manifest["platform"]
         if path.parent.parent.name != key[0] or path.parent.name != key[1].replace("/", "-"):
@@ -84,7 +84,7 @@ def markdown_cell(value):
 def render_docs(inventories):
     lines = [
         "# 工具资产总览", "",
-        "本表使用各目标和平台最近导出的资产清单。部署状态需要宿主侧观测。", "",
+        "部署状态需要宿主侧观测。", "",
         "| 目标 | 平台 | 工具 ID | 名称 | 分类 | 版本 | 运行方式 | 安装 | 构建期验证 | 部署 |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
@@ -108,7 +108,9 @@ def main():
     parser.add_argument("--manifest", type=Path, default=IMAGE_INVENTORY)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list").add_argument("--category")
-    commands.add_parser("info").add_argument("tool_id")
+    info = commands.add_parser("info")
+    info.add_argument("--external", action="store_true")
+    info.add_argument("tool_id")
     commands.add_parser("search").add_argument("term")
     commands.add_parser("version").add_argument("tool_id")
     commands.add_parser("export").add_argument("--json", required=True, action="store_true")
@@ -126,6 +128,12 @@ def main():
             return 0
 
         manifest = read_manifest(args.manifest)
+        if args.command == "info" and args.external:
+            externals = manifest.get("external_runtimes", {})
+            if args.tool_id not in externals:
+                raise ValueError(f"unknown external runtime: {args.tool_id}")
+            print_json(externals[args.tool_id])
+            return 0
         tools = sorted(manifest["tools"], key=lambda tool: tool["tool_id"])
         tool_id = getattr(args, "tool_id", None)
         if tool_id is not None:

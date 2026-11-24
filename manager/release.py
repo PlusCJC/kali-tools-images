@@ -1,4 +1,4 @@
-"""Publish verified local images as an immutable release set and replay them."""
+"""Publish verified Core releases and replay archived images."""
 
 import argparse
 from contextlib import contextmanager
@@ -62,8 +62,8 @@ def matching_build(target, image):
     image_id = build.docker("image", "inspect", "--format", "{{.Id}}", image, capture=True).strip()
     matching(image_id, f"sha256:{SHA256}", "image ID")
     approved, _ = build.lock_paths(target)
-    base, tools = load_registry(target=target)
-    expected = build.validated_lock(approved, base, tools, target)
+    base, tools, external = load_registry(target=target)
+    expected = build.validated_lock(approved, base, tools, target, external_runtimes=external)
     paths = (ROOT / "inventory").glob(f"*/{target}/{PLATFORM.replace('/', '-')}/build.json")
     for path in sorted(paths, key=lambda entry: entry.stat().st_mtime_ns, reverse=True):
         record = json.loads(path.read_text())
@@ -166,7 +166,7 @@ def restore(root, version, activate_stable):
     print(f"{version}: verified {len(record['targets'])} archived images")
 
 
-def publish(root, version, targets, build_version=None):
+def publish(root, version, build_version=None):
     before = stable_token(root)
     with serialize(root):
         target_dir = root / version
@@ -178,11 +178,11 @@ def publish(root, version, targets, build_version=None):
     with tempfile.TemporaryDirectory(prefix=f".{version}-", dir=root) as temporary:
         staged = Path(temporary) / version
         staged.mkdir()
-        records = [export_target(staged / target, build_version or version, target) for target in targets]
-        manifests = [read_manifest(staged / target / "tools.json") for target in targets]
-        (staged / "TOOLS.md").write_text(render_docs(manifests), encoding="utf-8")
+        record = export_target(staged / "core", build_version or version, "core")
+        manifest = read_manifest(staged / "core" / "tools.json")
+        (staged / "TOOLS.md").write_text(render_docs([manifest]), encoding="utf-8")
         build.write_lock(staged / "release.json", {
-            "schema_version": 1, "version": version, "git_commit": commit, "targets": records,
+            "schema_version": 1, "version": version, "git_commit": commit, "targets": [record],
         })
         with serialize(root):
             if target_dir.exists():
@@ -197,17 +197,13 @@ def main():
     parser.add_argument("action", choices=("publish", "replay", "rollback"))
     parser.add_argument("--version", required=True)
     parser.add_argument("--root", default=ROOT / "releases", type=Path)
-    parser.add_argument("--targets", default="core venv-demo legacy")
     parser.add_argument("--build-version")
     args = parser.parse_args()
     try:
         version = matching(args.version, VERSION, "release version")
         if args.action == "publish":
-            targets = [matching(target, TARGET, "release target") for target in args.targets.split()]
-            if not targets or len(set(targets)) != len(targets):
-                raise ValueError("release targets must be nonempty and unique")
             build_version = matching(args.build_version, VERSION, "build version") if args.build_version else None
-            publish(args.root.resolve(), version, targets, build_version)
+            publish(args.root.resolve(), version, build_version)
         else:
             restore(args.root.resolve(), version, args.action == "rollback")
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError) as error:

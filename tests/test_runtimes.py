@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 from manager import build, registry
 
 
@@ -20,51 +22,46 @@ class RuntimeTests(unittest.TestCase):
             "sha256": "a" * 64, "artifact_url": f"https://example.org/{name}.deb",
         }
 
-    def test_targets_select_only_their_tools_and_base(self):
-        core_image, core = registry.load_registry(target="core")
-        venv_image, venv = registry.load_registry(target="venv-demo")
-        legacy_image, legacy = registry.load_registry(target="legacy")
-        self.assertEqual([tool["tool_id"] for tool in core], ["jq"])
-        self.assertEqual([tool["tool_id"] for tool in venv], ["jq", "python-demo"])
-        self.assertEqual([tool["tool_id"] for tool in legacy], ["legacy-jq"])
-        self.assertEqual(legacy[0]["runtime_type"], "container")
-        self.assertEqual(venv_image, core_image)
-        self.assertNotEqual(legacy_image, core_image)
-        self.assertNotEqual(build.lock_paths("legacy"), build.lock_paths("core"))
+    def local_registry(self, extra_tool):
+        config = yaml.safe_load(registry.CONFIG.read_text(encoding="utf-8"))
+        config["tools"] = [config["tools"][0], extra_tool]
+        path = self.path / "tools.yaml"
+        path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        return registry.load_registry(path)
 
-    def test_legacy_lock_cannot_build_core(self):
-        image, tools = registry.load_registry(target="legacy")
-        lock = {
-            "schema_version": 1, "target": "legacy", "platform": registry.PLATFORM,
-            "base_image": f"{image}@sha256:{'c' * 64}",
-            "inputs_sha256": registry.input_digest(image, tools, "legacy"),
-            "packages": {name: self.package(name) for name in ("jq", "python3")}, "sources": {},
-        }
-        path = self.path / "legacy.tools.lock.json"
-        build.write_lock(path, lock)
-        self.assertEqual(build.validated_lock(path, image, tools, "legacy"), lock)
-        with self.assertRaisesRegex(ValueError, "expected a v1 lock for core"):
-            build.validated_lock(path, image, tools)
-        build.prepare_context(self.path, lock, tools)
-        inventory = json.loads((self.path / "tools.json").read_text())
-        self.assertEqual(inventory["target"], "legacy")
-        self.assertEqual(inventory["tools"][0]["runtime"]["type"], "container")
+    def test_legacy_tools_are_only_external_metadata(self):
+        _, tools, metadata = self.local_registry({
+            "id": "legacy-jq", "lifecycle": "legacy", "runtime": {"type": "external", "ref": "legacy"},
+        })
+        self.assertEqual([tool["tool_id"] for tool in tools], ["jq"])
+        self.assertEqual(metadata, {"legacy": {"status": "not_configured", "tools": ["legacy-jq"]}})
+        with self.assertRaisesRegex(ValueError, "only build target"):
+            registry.load_registry(target="legacy")
+        build.prepare_context(self.path, {
+            "target": "core", "packages": {"jq": self.package("jq")}, "external_runtimes": metadata,
+        }, tools)
+        manifest = json.loads((self.path / "tools.json").read_text())
+        self.assertEqual(manifest["external_runtimes"], metadata)
+        self.assertEqual([tool["tool_id"] for tool in manifest["tools"]], ["jq"])
 
     def test_venv_interpreter_packages_are_required_in_lock(self):
-        image, tools = registry.load_registry(target="venv-demo")
+        image, tools, _ = self.local_registry({
+            "id": "python-demo", "source": {"type": "apt", "package": "python3"},
+            "runtime": {"type": "python-venv", "python": "3", "entrypoint": ["python-demo"]},
+        })
         lock = {
-            "schema_version": 1, "target": "venv-demo", "platform": registry.PLATFORM,
+            "schema_version": 1, "target": "core", "platform": registry.PLATFORM,
             "base_image": f"{image}@sha256:{'c' * 64}",
-            "inputs_sha256": registry.input_digest(image, tools, "venv-demo"),
+            "inputs_sha256": registry.input_digest(image, tools),
             "packages": {name: self.package(name) for name in ("jq", "python3")}, "sources": {},
         }
-        path = self.path / "venv-demo.tools.lock.json"
+        path = self.path / "tools.lock.json"
         build.write_lock(path, lock)
         with self.assertRaisesRegex(ValueError, "package set"):
-            build.validated_lock(path, image, tools, "venv-demo")
+            build.validated_lock(path, image, tools)
         lock["packages"]["python3-venv"] = self.package("python3-venv")
         build.write_lock(path, lock)
-        build.prepare_context(self.path, build.validated_lock(path, image, tools, "venv-demo"), tools)
+        build.prepare_context(self.path, build.validated_lock(path, image, tools), tools)
         inventory = json.loads((self.path / "tools.json").read_text())
         runtime = inventory["tools"][1]["runtime"]
         self.assertEqual(runtime["environment"], "/opt/kali-pentest/environments/python-demo")

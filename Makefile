@@ -1,11 +1,10 @@
 PYTHON ?= python3
 TARGET ?= core
-IMAGE ?= kali-tool-images:$(TARGET)-0.4.0
-VERSION ?= 0.5.0
-BUILD_VERSION ?= 0.4.0
-TARGETS ?= core venv-demo legacy
+VERSION ?= 0.6.0
+IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
+BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases
-export TARGET IMAGE VERSION BUILD_VERSION TARGETS RELEASE_ROOT
+export TARGET IMAGE VERSION BUILD_VERSION RELEASE_ROOT
 
 .PHONY: check lock approve-lock build test docs check-update release replay rollback
 
@@ -30,7 +29,7 @@ docs:
 check-update: lock
 
 release:
-	$(PYTHON) -m manager.release publish --version "$$VERSION" --build-version "$$BUILD_VERSION" --targets "$$TARGETS" --root "$$RELEASE_ROOT"
+	$(PYTHON) -m manager.release publish --version "$$VERSION" --build-version "$$BUILD_VERSION" --root "$$RELEASE_ROOT"
 
 replay:
 	$(PYTHON) -m manager.release replay --version "$$VERSION" --root "$$RELEASE_ROOT"
