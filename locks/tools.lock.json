@@ -3,12 +3,75 @@
   "platform": "linux/amd64",
   "schema_version": 2,
   "tools": {
+    "dnsrecon": {
+      "architecture": "all",
+      "package": "dnsrecon",
+      "sha256": "7cc887a5df16934f5399a6e26f1984e705c1b9e74716a91a11162a24be392682",
+      "type": "apt",
+      "version": "1.6.0-1"
+    },
+    "ffuf": {
+      "architecture": "amd64",
+      "package": "ffuf",
+      "sha256": "32dad1346b3198b2d31c76e14ca2780fd7903420495ab6321d7c0f560725cbe5",
+      "type": "apt",
+      "version": "2.2.1-1"
+    },
+    "gobuster": {
+      "architecture": "amd64",
+      "package": "gobuster",
+      "sha256": "1f30d0bca0ddb169da1fa077b654752ade202fcc6dca1740f42eb5e35ac13630",
+      "type": "apt",
+      "version": "3.8.2-1"
+    },
+    "nikto": {
+      "architecture": "all",
+      "package": "nikto",
+      "sha256": "209c10214fefd0bbf434dc5cec34aed6355f5aba319c343db8a20612751eed2b",
+      "type": "apt",
+      "version": "1:2.6.1-0kali1"
+    },
     "nmap": {
       "architecture": "amd64",
       "package": "nmap",
       "sha256": "b9162d1772293e8737ce685a519b10e4c3ed21c2c5303acdca9df795b8c722db",
       "type": "apt",
       "version": "7.99+dfsg-1kali1"
+    },
+    "nuclei": {
+      "architecture": "amd64",
+      "package": "nuclei",
+      "sha256": "c2fb22cfd59fab16c0c97f253053ff1a98cd32346dff7cf0247280abcf0dcb0e",
+      "type": "apt",
+      "version": "3.11.1-0kali1"
+    },
+    "sslscan": {
+      "architecture": "amd64",
+      "package": "sslscan",
+      "sha256": "d854a713a6c9ebb0c9240531a5e86168e9831fba2c222190e7ea83129c9387fc",
+      "type": "apt",
+      "version": "2.1.5-1"
+    },
+    "tcpdump": {
+      "architecture": "amd64",
+      "package": "tcpdump",
+      "sha256": "f0081d821bb7047e2dd6cec23defafc6c5dd48f4b9305de3c2e3c7485ff636bd",
+      "type": "apt",
+      "version": "4.99.6-2"
+    },
+    "tshark": {
+      "architecture": "amd64",
+      "package": "tshark",
+      "sha256": "9ffc4e6ce07b0d7458c04ad73d159b789184f797256073732817a8d5e241fcb1",
+      "type": "apt",
+      "version": "4.6.6-1"
+    },
+    "whatweb": {
+      "architecture": "all",
+      "package": "whatweb",
+      "sha256": "1f189a399aad39adce8b249b7aae4df1539ef1e34c166b311414b6d9e19527d1",
+      "type": "apt",
+      "version": "0.6.4-1"
     }
   }
 }

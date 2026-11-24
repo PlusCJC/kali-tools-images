@@ -7,8 +7,53 @@ environment:
     url: https://github.com/conda-forge/miniforge/releases/download/26.9.4-2/Miniforge3-26.9.4-2-Linux-x86_64.sh
     sha256: bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf
 tools:
+  - id: dnsrecon
+    category: dns
+    source: {type: apt}
+    runtime: {entrypoint: [dnsrecon]}
+    verify: {type: command, command: [dnsrecon, --version]}
+  - id: ffuf
+    category: web-discovery
+    source: {type: apt}
+    runtime: {entrypoint: [ffuf]}
+    verify: {type: command, command: [ffuf, -V]}
+  - id: gobuster
+    category: web-discovery
+    source: {type: apt}
+    runtime: {entrypoint: [gobuster]}
+    verify: {type: command, command: [gobuster, --version]}
+  - id: nikto
+    category: web-assessment
+    source: {type: apt}
+    runtime: {entrypoint: [nikto]}
+    verify: {type: command, command: [nikto, -Version]}
   - id: nmap
     category: network
     source: {type: apt}
     runtime: {entrypoint: [nmap]}
     verify: {type: command, command: [nmap, --version]}
+  - id: nuclei
+    category: web-assessment
+    source: {type: apt}
+    runtime: {entrypoint: [nuclei]}
+    verify: {type: command, command: [nuclei, -version, -duc]}
+  - id: sslscan
+    category: tls
+    source: {type: apt}
+    runtime: {entrypoint: [sslscan]}
+    verify: {type: command, command: [sslscan, --version]}
+  - id: tcpdump
+    category: traffic-analysis
+    source: {type: apt}
+    runtime: {entrypoint: [tcpdump]}
+    verify: {type: command, command: [tcpdump, --version]}
+  - id: tshark
+    category: traffic-analysis
+    source: {type: apt}
+    runtime: {entrypoint: [tshark]}
+    verify: {type: command, command: [tshark, --version]}
+  - id: whatweb
+    category: web-fingerprinting
+    source: {type: apt}
+    runtime: {entrypoint: [whatweb]}
+    verify: {type: command, command: [whatweb, --version]}
