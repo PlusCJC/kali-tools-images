@@ -28,6 +28,14 @@ RUN install -d -m 0755 /opt/kali-pentest/inventory /opt/kali-pentest/home \
     && install -d -m 0755 -o 10001 -g 10001 /workspace /opt/kali-pentest/home/tool \
     && if [ -x /opt/conda/bin/conda ]; then ln -s /opt/conda/bin/conda /usr/local/bin/conda; fi
 
+# Use the Kali Nmap binary without its privileged wrapper or file capabilities.
+RUN --network=none set -eu; \
+    if [ -x /usr/lib/nmap/nmap ]; then \
+        capabilities=$(getcap /usr/lib/nmap/nmap); \
+        if [ -n "$capabilities" ]; then setcap -r /usr/lib/nmap/nmap; fi; \
+        ln -s /usr/lib/nmap/nmap /usr/local/bin/nmap; \
+    fi
+
 ENV HOME=/opt/kali-pentest/home/tool
 USER 10001:10001
 WORKDIR /workspace
