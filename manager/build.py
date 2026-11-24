@@ -14,7 +14,7 @@ import uuid
 
 import yaml
 
-from . import sources
+from . import conda, sources
 from .inventory import read_manifest
 from .registry import PLATFORM, ROOT, SHA256, VERSION, input_digest, load_registry, matching
 
@@ -47,6 +47,7 @@ done
 RUNTIME_CHECK = """
 [ "$(id -u)" -ne 0 ]
 [ "$PWD" = /workspace ]
+[ "$(command -v python3)" = /usr/bin/python3 ]
 probe=$(mktemp /workspace/.core-check.XXXXXX)
 rm -- "$probe"
 for file in tools.json packages.tsv; do
@@ -151,12 +152,12 @@ def parse_apt_metadata(output, specs):
     return packages
 
 
-def generate_lock(image, tools, target="core", *, external_runtimes=None):
+def generate_lock(image, tools, target="core", *, external_runtimes=None, refresh_conda=False):
     approved, candidate = lock_paths(target)
     previous_text = approved.read_text(encoding="utf-8") if approved.exists() else ""
     previous = json.loads(previous_text) if previous_text else {}
     apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
-    external_tools = [tool for tool in tools if tool["source_type"] != "apt"]
+    external_tools = [tool for tool in tools if tool["source_type"] in ("git", "release")]
     specs = apt_specs(apt_tools, previous.get("packages", {}))
     for package in sorted(runtime_packages(tools)):
         specs.setdefault(package, "")
@@ -170,6 +171,7 @@ def generate_lock(image, tools, target="core", *, external_runtimes=None):
         )
         packages = parse_apt_metadata(output, specs)
     external = sources.resolve_sources(external_tools, previous.get("sources", {}))
+    prior_conda = previous.get("conda", {}) if previous.get("base_image") == base and not refresh_conda else {}
     lock = {
         "schema_version": 1,
         "target": target,
@@ -179,6 +181,7 @@ def generate_lock(image, tools, target="core", *, external_runtimes=None):
         "packages": packages,
         "sources": external,
         "external_runtimes": external_runtimes,
+        "conda": conda.resolve(base, tools, docker, prior_conda),
     }
     write_lock(candidate, lock)
     sys.stdout.writelines(difflib.unified_diff(
@@ -204,7 +207,7 @@ def validated_lock(path, image, tools, target="core", *, external_runtimes=None)
     source = image.split("@", 1)[0]
     matching(lock.get("base_image"), rf"{re.escape(source)}@sha256:{SHA256}", "locked base image")
     apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
-    external_tools = [tool for tool in tools if tool["source_type"] != "apt"]
+    external_tools = [tool for tool in tools if tool["source_type"] in ("git", "release")]
     packages = lock.get("packages")
     expected_packages = {tool["package"] for tool in apt_tools} | runtime_packages(tools)
     if not isinstance(packages, dict) or set(packages) != expected_packages:
@@ -224,6 +227,7 @@ def validated_lock(path, image, tools, target="core", *, external_runtimes=None)
         raise ValueError(f"{path.name}: source set does not match the selected tools")
     for tool in external_tools:
         sources.validate_source(tool, external[tool["tool_id"]])
+    conda.validate_lock(lock.get("conda"), tools)
     return lock
 
 
@@ -232,9 +236,12 @@ def prepare_context(context, lock, tools):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
     shutil.copyfile(ROOT / "docker/install-core.sh", context / "install-core.sh")
     shutil.copyfile(ROOT / "docker/install-recipes.sh", context / "install-recipes.sh")
+    shutil.copyfile(ROOT / "docker/install-conda.sh", context / "install-conda.sh")
     shutil.copyfile(ROOT / "manager/inventory.py", context / "ktools")
     bundle = context / "sources"
     bundle.mkdir()
+    conda_lock = lock.get("conda", {})
+    conda.stage_bundle(context / "conda", conda_lock)
     packages = lock["packages"]
     with (context / "packages.lock.tsv").open("w", encoding="utf-8") as file:
         for name, package in sorted(packages.items()):
@@ -249,11 +256,17 @@ def prepare_context(context, lock, tools):
         for tool in tools:
             tool_id = tool["tool_id"]
             python = tool.get("python")
+            conda_packages = conda_lock.get("environments", {}).get(tool_id)
             if tool["source_type"] == "apt":
                 package = packages[tool["package"]]
                 source = {"type": "apt", "package": tool["package"], "artifact_url": package["artifact_url"]}
                 version = package["version"]
                 architecture = package["architecture"]
+            elif tool["source_type"] == "conda":
+                package = conda_packages[tool["package"]]
+                source = {"type": "conda", "package": tool["package"], **package}
+                version = package["version"]
+                architecture = "all" if "/noarch/" in package["url"] else ARCH
             else:
                 source = lock["sources"][tool_id]
                 version = source.get("commit", source["ref"])
@@ -264,14 +277,24 @@ def prepare_context(context, lock, tools):
                 if "recipe" in tool:
                     shutil.copyfile(ROOT / tool["recipe"], destination / "install.sh")
             if tool["source_type"] != "apt" or python is not None:
-                plan.write(
-                    f"{tool_id}\t{source['type']}\t{tool['install_type']}\t{tool['entrypoint'][0]}\t{python or '-'}\n"
-                )
+                fields = [tool_id, source["type"], tool["install_type"], tool["entrypoint"][0], python or "-"]
+                if conda_packages is not None:
+                    fields.append(tool.get("conda_command", "python"))
+                plan.write("\t".join(fields) + "\n")
             runtime = {"type": tool["runtime_type"], "entrypoint": tool["entrypoint"]}
             if python is not None:
                 runtime.update(
                     python=python, environment=f"/opt/kali-pentest/environments/{tool_id}",
                     packages={name: packages[name]["version"] for name in tool["runtime_packages"]},
+                )
+            if conda_packages is not None:
+                runtime.update(
+                    python=conda_packages["python"]["version"], environment=f"/opt/kali-pentest/environments/{tool_id}",
+                    miniforge=conda_lock["installer"]["version"],
+                    packages={
+                        name: {key: record[key] for key in ("version", "build", "sha256")}
+                        for name, record in conda_packages.items()
+                    },
                 )
             file.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
             file.write(f"entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])})\n")
@@ -358,6 +381,7 @@ def main():
     parser.add_argument("action", choices=("check", "lock", "approve-lock", "build"))
     parser.add_argument("--target", default="core")
     parser.add_argument("--image")
+    parser.add_argument("--refresh-conda", action="store_true")
     args = parser.parse_args()
     try:
         image, tools, external = load_registry(target=args.target)
@@ -365,7 +389,7 @@ def main():
         if args.action == "check":
             print(f"{args.target} ({PLATFORM}): {', '.join(tool['tool_id'] for tool in tools) or 'no tools selected'}")
         elif args.action == "lock":
-            generate_lock(image, tools, args.target, external_runtimes=external)
+            generate_lock(image, tools, args.target, external_runtimes=external, refresh_conda=args.refresh_conda)
         elif args.action == "approve-lock":
             write_lock(approved, validated_lock(candidate, image, tools, args.target, external_runtimes=external))
             print(f"Approved lock saved to {approved.relative_to(ROOT)}")

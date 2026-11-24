@@ -2,6 +2,7 @@
 """Read tool inventories and recheck installed entrypoints and package versions."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,14 @@ import subprocess
 
 
 IMAGE_INVENTORY = Path("/opt/kali-pentest/inventory/tools.json")
+
+
+def file_sha256(path):
+    result = hashlib.sha256()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            result.update(block)
+    return result.hexdigest()
 
 
 def read_manifest(path):
@@ -42,7 +51,7 @@ def verify_tool(tool):
             errors.append("Python virtual environment missing or incomplete")
 
     source = tool["source"]
-    expected = dict(runtime.get("packages", {}))
+    expected = dict(runtime.get("packages", {})) if runtime["type"] != "conda" else {}
     if source["type"] == "apt":
         expected[f"{source['package']}:{tool['architecture']}"] = tool["version"]
     for package, version in sorted(expected.items()):
@@ -52,6 +61,21 @@ def verify_tool(tool):
         )
         if result.returncode or result.stdout != f"{version}\tinstalled":
             errors.append(f"package {package} version or installation status differs")
+    if runtime["type"] == "conda":
+        environment = Path(runtime["environment"])
+        if not os.access(environment / "bin/python", os.X_OK):
+            errors.append("Conda environment interpreter is missing")
+        actual = {
+            item["name"]: (item["version"], item["build"])
+            for path in (environment / "conda-meta").glob("*.json")
+            for item in (json.loads(path.read_text(encoding="utf-8")),)
+        }
+        locked = {name: (item["version"], item["build"]) for name, item in runtime["packages"].items()}
+        if actual.keys() != locked.keys():
+            errors.append("Conda environment package set differs from the lock")
+        for name, expected_build in locked.items():
+            if actual.get(name) != expected_build:
+                errors.append(f"Conda package {name} version or build differs from the lock")
     return {
         "tool_id": tool["tool_id"],
         "build_verification_status": tool["verification_status"],

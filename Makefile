@@ -26,7 +26,8 @@ test:
 docs:
 	$(PYTHON) -m manager.inventory docs
 
-check-update: lock
+check-update:
+	$(PYTHON) -m manager.build lock --target "$$TARGET" --refresh-conda
 
 release:
 	$(PYTHON) -m manager.release publish --version "$$VERSION" --build-version "$$BUILD_VERSION" --root "$$RELEASE_ROOT"

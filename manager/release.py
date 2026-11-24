@@ -13,20 +13,12 @@ import tarfile
 import tempfile
 
 from . import build
-from .inventory import read_manifest, render_docs
+from .inventory import file_sha256, read_manifest, render_docs
 from .registry import PLATFORM, ROOT, SHA256, load_registry, matching
 
 
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 TARGET = r"[a-z0-9][a-z0-9-]*"
-
-
-def file_sha256(path):
-    result = hashlib.sha256()
-    with path.open("rb") as file:
-        for block in iter(lambda: file.read(1024 * 1024), b""):
-            result.update(block)
-    return result.hexdigest()
 
 
 def archive_manifest(path, image_id):

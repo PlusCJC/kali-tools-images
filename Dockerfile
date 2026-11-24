@@ -9,12 +9,16 @@ RUN --mount=type=bind,source=install-core.sh,target=/tmp/install-core.sh \
     /bin/sh /tmp/install-core.sh /tmp/packages.lock.tsv
 
 FROM packages AS recipe-build
+RUN --network=none --mount=type=bind,source=install-conda.sh,target=/tmp/install-conda.sh \
+    --mount=type=bind,source=conda,target=/tmp/locked-conda \
+    /bin/sh /tmp/install-conda.sh /tmp/locked-conda /opt/kali-pentest/environments
 RUN --network=none --mount=type=bind,source=install-recipes.sh,target=/tmp/install-recipes.sh \
     --mount=type=bind,source=sources,target=/tmp/locked-sources \
     /bin/sh /tmp/install-recipes.sh /tmp/locked-sources /opt/kali-pentest/tools \
     /opt/kali-pentest/links /opt/kali-pentest/environments
 
 FROM packages AS runtime
+COPY --from=recipe-build /opt/conda/ /opt/conda/
 COPY --from=recipe-build /opt/kali-pentest/tools/ /opt/kali-pentest/tools/
 COPY --from=recipe-build /opt/kali-pentest/links/ /usr/local/bin/
 COPY --from=recipe-build /opt/kali-pentest/environments/ /opt/kali-pentest/environments/

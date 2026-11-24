@@ -7,7 +7,7 @@ import unittest
 
 import yaml
 
-from manager import build, registry
+from manager import build, conda, inventory, registry
 
 
 class RuntimeTests(unittest.TestCase):
@@ -68,6 +68,36 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(set(runtime["packages"]), {"python3", "python3-venv"})
         self.assertEqual((self.path / "sources/plan.tsv").read_text(),
                          "python-demo\tapt\tstandard\tpython-demo\t3\n")
+
+    def test_conda_resolution_rejects_missing_artifact(self):
+        resolution = {"actions": {
+            "FETCH": [{"name": "python", "version": "3.11.0", "build": "abc_0",
+                       "url": "https://example.org/conda/linux-64/python-3.11.0-abc_0.conda", "sha256": "a" * 64}],
+            "LINK": [{"name": "python", "version": "3.11.0", "build_string": "abc_0"}],
+        }}
+        self.assertEqual(conda.parse_resolution(resolution)["python"]["version"], "3.11.0")
+        resolution["actions"]["LINK"].append({"name": "openssl", "version": "3.5.0", "build_string": "def_0"})
+        with self.assertRaisesRegex(ValueError, "every linked package"):
+            conda.parse_resolution(resolution)
+
+    def test_conda_recheck_reports_actual_build_mismatch(self):
+        interpreter = self.path / "bin/python"
+        interpreter.parent.mkdir()
+        interpreter.write_text("")
+        interpreter.chmod(0o755)
+        metadata = self.path / "conda-meta/python.json"
+        metadata.parent.mkdir()
+        metadata.write_text(json.dumps({"name": "python", "version": "3.11.0", "build": "changed"}))
+        record = {
+            "tool_id": "python311", "source": {"type": "conda"}, "verification_status": "passed",
+            "runtime": {
+                "type": "conda", "entrypoint": [str(interpreter)], "environment": str(self.path),
+                "packages": {"python": {"version": "3.11.0", "build": "abc_0"}},
+            },
+        }
+        result = inventory.verify_tool(record)
+        self.assertEqual(result["recheck_status"], "failed")
+        self.assertEqual(result["errors"], ["Conda package python version or build differs from the lock"])
 
     @unittest.skipUnless(Path("/usr/bin/python3").is_file(), "system Python 3 required for venv smoke test")
     def test_two_venv_launchers_do_not_share_modules_or_pythonpath(self):
