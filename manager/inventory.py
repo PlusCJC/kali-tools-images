@@ -6,8 +6,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
+import sys
+import unicodedata
 
 
 IMAGE_INVENTORY = Path("/opt/kali-pentest/inventory/tools.json")
@@ -128,19 +131,99 @@ def print_json(data):
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+def terminal_width(text):
+    return sum(
+        2 if unicodedata.east_asian_width(character) in ("W", "F") else 1
+        for character in text if not unicodedata.combining(character)
+    )
+
+
+def print_columns(rows):
+    widths = [max(map(terminal_width, column)) for column in zip(*rows)]
+    for row in rows:
+        padded = [text + " " * (width - terminal_width(text)) for text, width in zip(row, widths)]
+        print("  ".join(padded).rstrip())
+
+
+def print_table(headers, rows):
+    separators = tuple("-" * terminal_width(heading) for heading in headers)
+    print_columns([headers, separators, *rows])
+
+
+def show_tools(tools, human):
+    rows = [(tool["tool_id"], tool["version"], tool.get("category") or "—") for tool in tools]
+    if human:
+        if rows:
+            print_table(("TOOL", "VERSION", "CATEGORY"), rows)
+        else:
+            print("No matching tools.")
+    else:
+        for row in rows:
+            print("\t".join(row))
+
+
+def show_tool_info(tool):
+    runtime = tool.get("runtime", {})
+    source = tool["source"]
+    build_check = tool.get("verification") or tool.get("verification_status", "")
+    fields = [
+        ("Tool", tool["tool_id"]),
+        ("Name", tool.get("name") if tool.get("name") != tool["tool_id"] else None),
+        ("Version", tool["version"]),
+        ("Category", tool.get("category")),
+        ("Entry point", shlex.join(tool.get("entrypoint") or runtime["entrypoint"])),
+        ("Source", " / ".join(filter(None, (source["type"], source.get("package"))))),
+        ("Build check", build_check.replace("_", " ").capitalize()),
+        ("Environment", runtime.get("environment")),
+        ("Description", tool.get("description")),
+    ]
+    print_columns([(label, " ".join(str(value).split())) for label, value in fields if value])
+
+
+def show_external_info(name, runtime):
+    fields = [("Runtime", name), ("Status", runtime["status"].replace("_", " ").capitalize())]
+    for label, key in (("Platform", "platform"), ("Digest", "digest")):
+        if runtime.get(key):
+            fields.append((label, runtime[key]))
+    if runtime.get("tools"):
+        fields.append(("Tools", ", ".join(runtime["tools"])))
+    print_columns(fields)
+
+
+def show_checks(checks):
+    rows = [(check["tool_id"], check["status"].capitalize()) for check in checks]
+    if rows:
+        print_table(("TOOL", "STATUS"), rows)
+    else:
+        print("No tools to check.")
+    failures = [(check["tool_id"], error) for check in checks for error in check.get("errors", [])]
+    if failures:
+        print()
+        print_columns(failures)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="ktools", description=__doc__)
     parser.add_argument("--manifest", type=Path, default=IMAGE_INVENTORY)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list").add_argument("--category")
-    info = commands.add_parser("info")
-    info.add_argument("--external", action="store_true")
+    listing = commands.add_parser("list", help="list installed tools")
+    listing.add_argument("--category", help="show only tools in this category")
+    listing.add_argument("--format", choices=("table", "tsv"))
+    info = commands.add_parser("info", help="show details for a tool or external runtime")
+    info.add_argument("--external", action="store_true", help="query an external runtime")
+    info.add_argument("--format", choices=("text", "json"))
     info.add_argument("tool_id")
-    commands.add_parser("search").add_argument("term")
-    commands.add_parser("version").add_argument("tool_id")
-    commands.add_parser("export").add_argument("--json", required=True, action="store_true")
-    commands.add_parser("verify").add_argument("tool_id", nargs="?")
-    docs = commands.add_parser("docs")
+    search = commands.add_parser("search", help="find tools by ID, name, category or description")
+    search.add_argument("term")
+    search.add_argument("--format", choices=("table", "tsv"))
+    commands.add_parser("version", help="print the installed version").add_argument("tool_id")
+    commands.add_parser("export", help="export the complete inventory").add_argument(
+        "--json", required=True, action="store_true",
+    )
+    verify = commands.add_parser("verify", help="recheck installed tools")
+    verify.add_argument("tool_id", nargs="?")
+    verify.add_argument("--format", choices=("table", "json"))
+    docs = commands.add_parser("docs", help="generate the Markdown tool overview")
     docs.add_argument("--inventory-root", type=Path, default=Path("inventory"))
     docs.add_argument("--output", type=Path, default=Path("docs/TOOLS.md"))
     args = parser.parse_args()
@@ -153,11 +236,16 @@ def main():
             return 0
 
         manifest = read_manifest(args.manifest)
+        output_format = getattr(args, "format", None)
+        human = sys.stdout.isatty() if output_format is None else output_format in ("table", "text")
         if args.command == "info" and args.external:
             externals = manifest.get("external_runtimes", {})
             if args.tool_id not in externals:
                 raise ValueError(f"unknown external runtime: {args.tool_id}")
-            print_json(externals[args.tool_id])
+            if human:
+                show_external_info(args.tool_id, externals[args.tool_id])
+            else:
+                print_json(externals[args.tool_id])
             return 0
         tools = sorted(manifest["tools"], key=lambda tool: tool["tool_id"])
         tool_id = getattr(args, "tool_id", None)
@@ -168,15 +256,21 @@ def main():
         if args.command == "export":
             print_json(manifest)
         elif args.command == "info":
-            print_json(tools[0])
+            if human:
+                show_tool_info(tools[0])
+            else:
+                print_json(tools[0])
         elif args.command == "version":
             print(tools[0]["version"])
         elif args.command == "verify":
             checks = [verify_tool(tool) for tool in tools]
-            print_json({
-                "kind": "tool-check", "schema_version": 2, "target": manifest["target"],
-                "platform": manifest["platform"], "checks": checks,
-            })
+            if human:
+                show_checks(checks)
+            else:
+                print_json({
+                    "kind": "tool-check", "schema_version": 2, "target": manifest["target"],
+                    "platform": manifest["platform"], "checks": checks,
+                })
             return int(any(check["status"] == "failed" for check in checks))
         else:
             if args.command == "search":
@@ -185,8 +279,7 @@ def main():
                 tools = [tool for tool in tools if any(term in str(tool.get(k) or "").casefold() for k in fields)]
             elif args.category:
                 tools = [tool for tool in tools if tool.get("category") == args.category]
-            for tool in tools:
-                print(f"{tool['tool_id']}\t{tool['version']}\t{tool.get('category') or '—'}")
+            show_tools(tools, human)
         return 0
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"ktools: {error}\n")

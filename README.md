@@ -31,6 +31,8 @@ v0.7.0 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 容器默认以非特权用户 `kali` 运行，UID 和 GID 均为 `10001`。默认工作目录为 `/workspace`。
 
+每个容器首次进入交互式 Bash 或 sh 时会显示一次 `ktools` 使用提示。终端中的 `ktools list`、`search` 和 `verify` 使用表格，`ktools info <工具>` 显示对齐的字段。重定向时，列表和搜索输出 TSV，详情和验证输出 JSON。可用 `--format` 显式选择格式，完整清单使用 `ktools export --json`。
+
 `conda` 使用 `/opt/conda`。按需将自建环境放在可写目录。系统 Python 仍可通过 `/usr/bin/python3` 使用。镜像内的 `ktools list` 和 `ktools verify` 查询及复核渗透测试工具。用 `ktools info --external legacy` 查询预留的外部运行接口，默认返回 `not_configured`。
 
 ## 扩展工具

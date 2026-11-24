@@ -286,7 +286,7 @@ def stage_conda(folder, installer):
 
 def prepare_context(context, lock, registry, environment):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
-    for script in ("install-core.sh", "install-recipes.sh", "install-conda.sh"):
+    for script in ("install-core.sh", "install-recipes.sh", "install-conda.sh", "ktools-welcome.sh"):
         shutil.copyfile(ROOT / "docker" / script, context / script)
     shutil.copyfile(ROOT / "manager/inventory.py", context / "ktools")
     bundle = context / "sources"

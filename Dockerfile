@@ -48,6 +48,9 @@ RUN --network=none --mount=type=bind,source=verify-core.sh,target=/tmp/verify-co
 USER root
 COPY --chmod=0444 tools.json /opt/kali-pentest/inventory/tools.json
 COPY --chmod=0555 ktools /usr/local/bin/ktools
+COPY --chmod=0444 ktools-welcome.sh /etc/profile.d/ktools-welcome.sh
+RUN printf '\n. /etc/profile.d/ktools-welcome.sh\n' >> /etc/bash.bashrc
+ENV ENV=/etc/profile.d/ktools-welcome.sh
 
 USER kali:kali
 ENTRYPOINT []

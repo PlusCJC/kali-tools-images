@@ -57,6 +57,10 @@ class InventoryTests(unittest.TestCase):
             command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
             self.assertEqual(subprocess.check_output([*command, "version", "jq"], text=True), "1.2\n")
             self.assertEqual(json.loads(subprocess.check_output([*command, "export", "--json"], text=True)), expected)
+            self.assertEqual(
+                json.loads(subprocess.check_output([*command, "info", "jq", "--format", "json"], text=True)),
+                expected["tools"][0],
+            )
 
     def test_cli_queries_external_status(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -68,3 +72,19 @@ class InventoryTests(unittest.TestCase):
             command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
             self.assertEqual(json.loads(subprocess.check_output([*command, "info", "--external", "legacy"])), legacy)
             self.assertEqual(json.loads(subprocess.check_output([*command, "export", "--json"])), expected)
+            human = subprocess.check_output([*command, "info", "--external", "legacy", "--format", "text"], text=True)
+            self.assertEqual(human.splitlines(), ["Runtime  legacy", "Status   Not configured"])
+
+    def test_list_default_tsv_and_aligned_table(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tools.json"
+            expected = manifest("core", "1.2")
+            expected["tools"].append({"tool_id": "tcpdump", "version": "4.99.6-2", "category": "traffic-analysis"})
+            path.write_text(json.dumps(expected))
+            command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
+            plain = subprocess.check_output([*command, "list"], text=True)
+            table = subprocess.check_output([*command, "list", "--format", "table"], text=True).splitlines()
+            self.assertEqual(plain, "jq\t1.2\tdata\ntcpdump\t4.99.6-2\ttraffic-analysis\n")
+            self.assertEqual(table[0].index("VERSION"), table[2].index("1.2"))
+            self.assertEqual(table[0].index("VERSION"), table[3].index("4.99.6-2"))
+            self.assertEqual(table[0].index("CATEGORY"), table[3].index("traffic-analysis"))

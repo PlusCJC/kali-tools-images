@@ -15,7 +15,7 @@ CONFIG = ROOT / "config/tools.yaml"
 PLATFORM = "linux/amd64"
 BUILD_FILES = (
     "Dockerfile", "docker/install-core.sh", "docker/install-recipes.sh",
-    "docker/install-conda.sh", "manager/registry.py", "manager/build.py",
+    "docker/install-conda.sh", "docker/ktools-welcome.sh", "manager/registry.py", "manager/build.py",
     "manager/sources.py", "manager/inventory.py",
 )
 IMAGE_REF = r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:@sha256:[0-9a-f]{64})?"
