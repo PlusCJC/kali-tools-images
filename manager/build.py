@@ -1,4 +1,4 @@
-"""Create an APT lock and build a Core image from the approved inputs."""
+"""Resolve and build a Core image from an approved lock."""
 
 import argparse
 import difflib
@@ -14,13 +14,13 @@ import uuid
 
 import yaml
 
-from .registry import PLATFORM, ROOT, VERSION, input_digest, load_registry, matching
+from . import sources
+from .registry import PLATFORM, ROOT, SHA256, VERSION, input_digest, load_registry, matching
 
 
 LOCK = ROOT / "locks/tools.lock.json"
 CANDIDATE = LOCK.with_name("tools.lock.candidate.json")
 ARCH = PLATFORM.split("/")[1]
-SHA256 = r"[0-9a-f]{64}"
 APT_URI = r"https?://[^\s]+"
 
 APT_LOOKUP = r"""
@@ -142,8 +142,10 @@ def parse_apt_metadata(output, specs):
 
 def generate_lock(image, tools):
     previous_text = LOCK.read_text(encoding="utf-8") if LOCK.exists() else ""
-    previous = json.loads(previous_text).get("packages", {}) if previous_text else {}
-    specs = apt_specs(tools, previous)
+    previous = json.loads(previous_text) if previous_text else {}
+    apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
+    external_tools = [tool for tool in tools if tool["source_type"] != "apt"]
+    specs = apt_specs(apt_tools, previous.get("packages", {}))
     base = resolve_base(image)
     packages = {}
     if specs:
@@ -153,6 +155,7 @@ def generate_lock(image, tools):
             capture=True,
         )
         packages = parse_apt_metadata(output, specs)
+    external = sources.resolve_sources(external_tools, previous.get("sources", {}))
     lock = {
         "schema_version": 1,
         "target": "core",
@@ -160,6 +163,7 @@ def generate_lock(image, tools):
         "base_image": base,
         "inputs_sha256": input_digest(image, tools),
         "packages": packages,
+        "sources": external,
     }
     write_lock(CANDIDATE, lock)
     sys.stdout.writelines(difflib.unified_diff(
@@ -181,8 +185,10 @@ def validated_lock(path, image, tools):
         raise ValueError(f"{path.name}: build inputs changed; run make lock and review the new candidate")
     source = image.split("@", 1)[0]
     matching(lock.get("base_image"), rf"{re.escape(source)}@sha256:{SHA256}", "locked base image")
+    apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
+    external_tools = [tool for tool in tools if tool["source_type"] != "apt"]
     packages = lock.get("packages")
-    if not isinstance(packages, dict) or set(packages) != {tool["package"] for tool in tools}:
+    if not isinstance(packages, dict) or set(packages) != {tool["package"] for tool in apt_tools}:
         raise ValueError(f"{path.name}: package set does not match the selected tools")
     for name, metadata in packages.items():
         if not isinstance(metadata, dict) or metadata.get("architecture") not in (ARCH, "all"):
@@ -190,10 +196,15 @@ def validated_lock(path, image, tools):
         matching(metadata.get("version"), VERSION, f"{name} locked version")
         matching(metadata.get("sha256"), SHA256, f"{name} locked SHA-256")
         matching(metadata.get("artifact_url"), APT_URI, f"{name} locked artifact URL")
-    for tool in tools:
+    for tool in apt_tools:
         pin = tool["version_ref"]
         if pin is not None and packages[tool["package"]]["version"] != pin:
             raise ValueError(f"{tool['tool_id']}: locked package version differs from version.ref")
+    external = lock.get("sources", {})
+    if not isinstance(external, dict) or set(external) != {tool["tool_id"] for tool in external_tools}:
+        raise ValueError(f"{path.name}: source set does not match the selected tools")
+    for tool in external_tools:
+        sources.validate_source(tool, external[tool["tool_id"]])
     return lock
 
 
@@ -201,17 +212,37 @@ def prepare_context(context, lock, tools):
     # Stage only the files consumed by the build.
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
     shutil.copyfile(ROOT / "docker/install-core.sh", context / "install-core.sh")
+    shutil.copyfile(ROOT / "docker/install-recipes.sh", context / "install-recipes.sh")
+    bundle = context / "sources"
+    bundle.mkdir()
     packages = lock["packages"]
     with (context / "packages.lock.tsv").open("w", encoding="utf-8") as file:
         for name, package in sorted(packages.items()):
             file.write(f"{name}\t{package['architecture']}\t{package['version']}\t{package['sha256']}\n")
 
     records = []
-    with (context / "verify-core.sh").open("w", encoding="utf-8") as file:
+    with (
+        (context / "verify-core.sh").open("w", encoding="utf-8") as file,
+        (bundle / "plan.tsv").open("w", encoding="utf-8") as plan,
+    ):
         file.write("set -eu\n")
         for tool in tools:
             tool_id = tool["tool_id"]
-            package = packages[tool["package"]]
+            if tool["source_type"] == "apt":
+                package = packages[tool["package"]]
+                source = {"type": "apt", "package": tool["package"], "artifact_url": package["artifact_url"]}
+                version = package["version"]
+                architecture = package["architecture"]
+            else:
+                source = lock["sources"][tool_id]
+                version = source.get("commit", source["ref"])
+                architecture = ARCH
+                destination = bundle / tool_id
+                destination.mkdir()
+                sources.stage_source(source, destination)
+                if "recipe" in tool:
+                    shutil.copyfile(ROOT / tool["recipe"], destination / "install.sh")
+                plan.write(f"{tool_id}\t{source['type']}\t{tool['install_type']}\t{tool['entrypoint'][0]}\n")
             file.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
             file.write(f"entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])})\n")
             file.write('[ -f "$entrypoint" ] && [ -x "$entrypoint" ] || exit 1\n')
@@ -223,10 +254,10 @@ def prepare_context(context, lock, tools):
                 "name": tool["name"],
                 "category": tool["category"],
                 "lifecycle": tool["lifecycle"],
-                "source": {"type": "apt", "package": tool["package"], "artifact_url": package["artifact_url"]},
-                "version": package["version"],
-                "architecture": package["architecture"],
-                "install": "standard",
+                "source": source,
+                "version": version,
+                "architecture": architecture,
+                "install": tool["install_type"],
                 "runtime": {"type": "native", "entrypoint": tool["entrypoint"]},
                 "installation_status": "installed",
                 "verification_status": "passed" if tool["verify"] else "not_run",
@@ -284,7 +315,7 @@ def build_image(image, lock, tools):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "lock", "approve-lock", "build"))
-    parser.add_argument("--image", default="kali-tool-images:core-0.1.0")
+    parser.add_argument("--image", default="kali-tool-images:core-0.2.0")
     args = parser.parse_args()
     try:
         image, tools = load_registry()
@@ -297,7 +328,7 @@ def main():
             print("Approved lock saved to locks/tools.lock.json")
         else:
             build_image(args.image, validated_lock(LOCK, image, tools), tools)
-    except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")
 
 

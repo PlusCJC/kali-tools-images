@@ -1,5 +1,5 @@
 PYTHON ?= python3
-IMAGE ?= kali-tool-images:core-0.1.0
+IMAGE ?= kali-tool-images:core-0.2.0
 export IMAGE
 
 .PHONY: check lock approve-lock build test
