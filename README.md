@@ -1,6 +1,6 @@
 # Kali Tool Images
 
-v0.7.0 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python 和一份共享 Conda。渗透测试工具从注册表安装，各自在工具锁中记录制品。
+v0.7.1 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python、共享 Conda 和常用命令行工具。渗透测试工具从注册表安装，各自在工具锁中记录制品。
 
 | 类别 | Core 工具 |
 | --- | --- |
@@ -12,7 +12,9 @@ v0.7.0 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 ## 两份锁
 
-`config/tools.yaml` 的 `environment` 区域声明基础镜像和共享 Miniforge。修改环境后执行 `make lock SCOPE=environment`，审核差异后执行 `make approve-lock SCOPE=environment`。环境锁记录所选镜像的 Digest 和 Miniforge 安装器的版本、来源及校验值。操作系统包和传递依赖由 Kali 的 APT 软件源解析。
+`config/tools.yaml` 的 `environment` 区域声明基础镜像和共享 Miniforge。更换基础镜像或 Miniforge 时，执行 `make lock SCOPE=environment`，审核差异后执行 `make approve-lock SCOPE=environment`。环境锁记录镜像 Digest 和 Miniforge 安装器的版本、来源及校验值。
+
+通用命令行工具在 `environment.packages` 中维护，由 Kali 的 APT 软件源解析。仅修改这份清单时，直接运行 `make build` 即可使用原有锁。通用命令覆盖编辑、帮助、归档、网络排查、SSH 文件传输、进程诊断及文件权限管理。
 
 维护工具时编辑 `tools` 区域。执行 `make lock` 生成候选工具锁，核对差异后执行 `make approve-lock`。日常生成复用旧工具版本。执行 `make check-update` 可主动查询受审核策略管理的工具更新。审核后的两份正式锁均提交 Git。
 
@@ -27,9 +29,9 @@ v0.7.0 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 安装 Python 3.10+、GNU Make 和 `requirements.txt` 所列依赖。执行 `make check` 校验两份锁与配置，执行 `make test` 运行本地测试。
 
-具备 Docker 和 Buildx 时，`make build` 构建并验收 `kali-tool-images:core-0.7.0`。构建验收检查直接工具的安装版本，并执行工具的版本或帮助命令。构建完成后可使用 `make run` 进入 Core、`make inventory` 查看实测 JSON、`make docs` 生成工具总览。构建和提交 Git 都只使用本地产物。发布需单独授权及显式执行。
+具备 Docker 和 Buildx 时，`make build` 构建并验收 `kali-tool-images:core-0.7.1`。构建验收检查直接工具的安装版本，并执行工具的版本或帮助命令。构建完成后可使用 `make run` 进入 Core、`make inventory` 查看实测 JSON、`make docs` 生成工具总览。构建和提交 Git 都只使用本地产物。发布需单独授权及显式执行。
 
-容器默认以非特权用户 `kali` 运行，UID 和 GID 均为 `10001`。默认工作目录为 `/workspace`。
+容器默认以 `kali` 用户运行，UID 和 GID 均为 `10001`，工作目录为 `/workspace`。需要维护容器时执行 `sudo -i` 进入 root Shell，执行 `exit` 返回。Core 为 `kali` 配置了容器内免密 sudo，构建时通过 `visudo` 验证配置。启用 Docker 的 `no-new-privileges` 时，内核会禁止 sudo 提权。
 
 每个容器首次进入交互式 Bash 或 sh 时会显示一次 `ktools` 使用提示。终端中的 `ktools list`、`search` 和 `verify` 使用表格，`ktools info <工具>` 显示对齐的字段。重定向时，列表和搜索输出 TSV，详情和验证输出 JSON。可用 `--format` 显式选择格式，完整清单使用 `ktools export --json`。
 

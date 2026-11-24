@@ -286,8 +286,8 @@ def stage_conda(folder, installer):
 
 def prepare_context(context, lock, registry, environment):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
-    for script in ("install-core.sh", "install-recipes.sh", "install-conda.sh", "ktools-welcome.sh"):
-        shutil.copyfile(ROOT / "docker" / script, context / script)
+    for filename in ("install-core.sh", "install-recipes.sh", "install-conda.sh", "ktools-welcome.sh", "sudoers-kali"):
+        shutil.copyfile(ROOT / "docker" / filename, context / filename)
     shutil.copyfile(ROOT / "manager/inventory.py", context / "ktools")
     bundle = context / "sources"
     bundle.mkdir()
@@ -300,7 +300,9 @@ def prepare_context(context, lock, registry, environment):
         for name, entry in sorted(packages.items())
     )
     (context / "packages.lock.tsv").write_text("".join(package_plan), encoding="utf-8")
-    runtime_packages = {"python3"} | {package for tool in registry.tools for package in tool.get("runtime_packages", [])}
+    runtime_packages = {"python3", *registry.environment_packages}
+    runtime_packages.update(package for tool in registry.tools for package in tool.get("runtime_packages", []))
+    runtime_packages.difference_update(packages)
     (context / "runtime-packages").write_text("".join(f"{name}\n" for name in sorted(runtime_packages)), encoding="utf-8")
 
     records = []
@@ -424,7 +426,7 @@ def main():
             write_json(approved, lock)
             print(f"Approved lock saved to {approved.relative_to(ROOT)}")
         else:
-            output = args.image or "kali-tool-images:core-0.7.0"
+            output = args.image or "kali-tool-images:core-0.7.1"
             environment = validated_environment(ENVIRONMENT_LOCK, registry)
             build_image(output, validated_lock(LOCK, registry.tools), registry, environment)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:

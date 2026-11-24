@@ -16,9 +16,10 @@ PLATFORM = "linux/amd64"
 BUILD_FILES = (
     "Dockerfile", "docker/install-core.sh", "docker/install-recipes.sh",
     "docker/install-conda.sh", "docker/ktools-welcome.sh", "manager/registry.py", "manager/build.py",
-    "manager/sources.py", "manager/inventory.py",
+    "docker/sudoers-kali", "manager/sources.py", "manager/inventory.py",
 )
 IMAGE_REF = r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:@sha256:[0-9a-f]{64})?"
+APT_PACKAGE = r"[a-z0-9][a-z0-9+.-]+"
 VERSION = r"[0-9][a-zA-Z0-9.+:~\-]*"
 SHA256 = r"[0-9a-f]{64}"
 GIT_COMMIT = r"[0-9a-f]{40}"
@@ -30,6 +31,7 @@ class Registry(NamedTuple):
     tools: list
     external_runtimes: dict
     conda_installer: dict | None
+    environment_packages: tuple[str, ...] = ()
 
 
 def mapping(value, fields, location):
@@ -118,7 +120,7 @@ def normalize_tool(tool, tool_id, lifecycle, location):
             raise ValueError(f"{location}: APT requires package tracking and standard installation")
         if pin is not None:
             matching(pin, VERSION, f"{location}.version.ref")
-        normalized["package"] = matching(source.get("package", tool_id), r"[a-z0-9][a-z0-9+.-]+", location)
+        normalized["package"] = matching(source.get("package", tool_id), APT_PACKAGE, f"{location}.source.package")
         if runtime_type != "native" or re.fullmatch(r"python3(?:\.[0-9]+)?(?:-venv)?", normalized["package"]):
             raise ValueError(f"{location}: Python interpreters and venv packages are runtime dependencies")
         return normalized
@@ -161,9 +163,13 @@ def load_registry(path=CONFIG, target="core"):
         raise ValueError(f"{path}: expected schema_version: 3")
     if target != "core":
         raise ValueError(f"targets: unknown target {target!r}; Core is the only build target")
-    environment = mapping(config.get("environment"), "platform image conda", "environment")
+    environment = mapping(config.get("environment"), "platform image conda packages", "environment")
     matching(environment.get("platform"), re.escape(PLATFORM), "environment.platform")
     image = matching(environment.get("image"), IMAGE_REF, "environment.image")
+    packages = environment.get("packages", [])
+    if not isinstance(packages, list):
+        raise ValueError("environment.packages: expected a list of APT package names")
+    environment_packages = {matching(package, APT_PACKAGE, "environment.packages") for package in packages}
     installer = None
     if "conda" in environment:
         installer = mapping(environment["conda"], "version url sha256", "environment.conda")
@@ -212,7 +218,10 @@ def load_registry(path=CONFIG, target="core"):
     if len(staged_commands) != len(set(staged_commands)):
         raise ValueError("Selected custom installations and venv launchers must have distinct entrypoints")
     legacy["tools"].sort()
-    return Registry(image, sorted(selected, key=lambda tool: tool["tool_id"]), {"legacy": legacy}, installer)
+    return Registry(
+        image, sorted(selected, key=lambda tool: tool["tool_id"]), {"legacy": legacy}, installer,
+        tuple(sorted(environment_packages)),
+    )
 
 
 def input_digest(registry):

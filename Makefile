@@ -1,7 +1,7 @@
 PYTHON ?= python3
 TARGET ?= core
 SCOPE ?= tools
-VERSION ?= 0.7.0
+VERSION ?= 0.7.1
 IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
 BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases

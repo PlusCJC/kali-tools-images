@@ -19,6 +19,7 @@ class CoreTests(unittest.TestCase):
         self.path = Path(directory.name)
         self.config = yaml.safe_load(registry.CONFIG.read_text(encoding="utf-8"))
         self.config["environment"].pop("conda", None)
+        self.config["environment"].pop("packages", None)
         self.config["tools"] = [{
             "id": "nmap", "source": {"type": "apt"},
             "runtime": {"entrypoint": ["nmap"]},
@@ -43,11 +44,12 @@ class CoreTests(unittest.TestCase):
         path.write_text(yaml.safe_dump(self.config), encoding="utf-8")
         return registry.load_registry(path)
 
-    def test_display_and_verification_changes_reuse_tool_and_environment_locks(self):
+    def test_display_verification_and_utilities_reuse_tool_and_environment_locks(self):
         tool = self.config["tools"][0]
         tool["name"] = "Nmap"
         tool["source"]["package"] = "nmap"
         tool["verify"]["command"] = ["nmap", "-h"]
+        self.config["environment"]["packages"] = ["curl"]
         updated = self.registry_from_config()
         self.assertEqual(updated.tools[0]["name"], "Nmap")
         lock_path, env_path = self.path / "tools.lock.json", self.path / "environment.lock.json"
@@ -108,16 +110,26 @@ class CoreTests(unittest.TestCase):
         docker.assert_not_called()
 
     def test_build_context_separates_runtime_packages_and_tools(self):
-        self.registry.tools[0]["verify"] = ["nmap", "--version", 'literal text; $HOME']
-        build.prepare_context(self.path, self.lock, self.registry, self.environment)
+        self.config["tools"][0]["verify"]["command"] = ["nmap", "--version", 'literal text; $HOME']
+        self.config["environment"]["packages"] = ["ripgrep", "nmap", "curl", "curl", "python3"]
+        configured = self.registry_from_config()
+        build.prepare_context(self.path, self.lock, configured, self.environment)
         planned = (self.path / "packages.lock.tsv").read_text(encoding="utf-8")
         self.assertEqual(planned, f"nmap\tamd64\t1:7.99-1\t{'a' * 64}\n")
-        self.assertEqual((self.path / "runtime-packages").read_text(), "python3\n")
+        self.assertEqual((self.path / "runtime-packages").read_text(), "curl\npython3\nripgrep\n")
         result = json.loads((self.path / "tools.json").read_text())
         self.assertEqual(result["kind"], "tool-inventory")
+        self.assertEqual([tool["tool_id"] for tool in result["tools"]], ["nmap"])
         self.assertEqual(result["tools"][0]["version"], self.package["version"])
         subprocess.run(["sh", "-n", str(self.path / "verify-core.sh")], check=True)
         subprocess.run(["sh", "-n", str(self.path / "install-core.sh")], check=True)
+
+    def test_environment_package_list_rejects_invalid_values(self):
+        for packages in ("curl", ["--fix-broken"], ["curl=1.0"]):
+            with self.subTest(packages=packages):
+                self.config["environment"]["packages"] = packages
+                with self.assertRaisesRegex(ValueError, "environment.packages"):
+                    self.registry_from_config()
 
     def test_failed_runtime_verification_does_not_tag_image(self):
         image_id = f"sha256:{'c' * 64}"
@@ -128,7 +140,7 @@ class CoreTests(unittest.TestCase):
             ) as smoke,
             self.assertRaises(subprocess.CalledProcessError),
         ):
-            build.build_image("test-core:0.7.0", self.lock, self.registry, self.environment)
+            build.build_image("test-core:0.7.1", self.lock, self.registry, self.environment)
         self.assertEqual(smoke.call_args.args[0], image_id)
         self.assertEqual([call.args[:2] for call in docker.call_args_list],
                          [("buildx", "build"), ("image", "inspect"), ("image", "rm")])

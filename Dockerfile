@@ -31,6 +31,13 @@ RUN groupadd --gid 10001 kali \
     && install -d -m 0755 -o kali -g kali /workspace /opt/kali-pentest/home/tool \
     && if [ -x /opt/conda/bin/conda ]; then ln -s /opt/conda/bin/conda /usr/local/bin/conda; fi
 
+RUN --network=none --mount=type=bind,source=runtime-packages,target=/tmp/runtime-packages \
+    --mount=type=bind,source=sudoers-kali,target=/tmp/sudoers-kali \
+    if grep -qx sudo /tmp/runtime-packages; then \
+        install -o root -g root -m 0440 /tmp/sudoers-kali /etc/sudoers.d/core-kali \
+            && visudo -c; \
+    fi
+
 # Use the Kali Nmap binary without its privileged wrapper or file capabilities.
 RUN --network=none set -eu; \
     if [ -x /usr/lib/nmap/nmap ]; then \
