@@ -109,6 +109,17 @@ def apt_specs(tools, previous):
     return specs
 
 
+def runtime_packages(tools):
+    return {package for tool in tools for package in tool.get("runtime_packages", [])}
+
+
+def lock_paths(target):
+    if target == "core":
+        return LOCK, CANDIDATE
+    path = LOCK.with_name(f"{target}.{LOCK.name}")
+    return path, path.with_name(f"{path.stem}.candidate.json")
+
+
 def parse_apt_metadata(output, specs):
     sections = re.split(r"^@package ([a-z0-9][a-z0-9+.-]+)\n", output, flags=re.M)
     packages = {}
@@ -140,12 +151,15 @@ def parse_apt_metadata(output, specs):
     return packages
 
 
-def generate_lock(image, tools):
-    previous_text = LOCK.read_text(encoding="utf-8") if LOCK.exists() else ""
+def generate_lock(image, tools, target="core"):
+    approved, candidate = lock_paths(target)
+    previous_text = approved.read_text(encoding="utf-8") if approved.exists() else ""
     previous = json.loads(previous_text) if previous_text else {}
     apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
     external_tools = [tool for tool in tools if tool["source_type"] != "apt"]
     specs = apt_specs(apt_tools, previous.get("packages", {}))
+    for package in sorted(runtime_packages(tools)):
+        specs.setdefault(package, "")
     base = resolve_base(image)
     packages = {}
     if specs:
@@ -158,37 +172,38 @@ def generate_lock(image, tools):
     external = sources.resolve_sources(external_tools, previous.get("sources", {}))
     lock = {
         "schema_version": 1,
-        "target": "core",
+        "target": target,
         "platform": PLATFORM,
         "base_image": base,
-        "inputs_sha256": input_digest(image, tools),
+        "inputs_sha256": input_digest(image, tools, target),
         "packages": packages,
         "sources": external,
     }
-    write_lock(CANDIDATE, lock)
+    write_lock(candidate, lock)
     sys.stdout.writelines(difflib.unified_diff(
         previous_text.splitlines(keepends=True), json_text(lock).splitlines(keepends=True),
-        fromfile="locks/tools.lock.json", tofile="locks/tools.lock.candidate.json",
+        fromfile=str(approved.relative_to(ROOT)), tofile=str(candidate.relative_to(ROOT)),
     ))
-    print("Candidate saved to locks/tools.lock.candidate.json")
+    print(f"Candidate saved to {candidate.relative_to(ROOT)}")
 
 
-def validated_lock(path, image, tools):
+def validated_lock(path, image, tools, target="core"):
     if not path.exists():
-        raise ValueError(f"{path.name} is missing; generate and review a candidate with make lock")
+        raise ValueError(f"{path.name} is missing; generate and review a candidate with make lock TARGET={target}")
     lock = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(lock, dict) or (
         lock.get("schema_version"), lock.get("target"), lock.get("platform")
-    ) != (1, "core", PLATFORM):
-        raise ValueError(f"{path.name}: expected the Core v1 lock for {PLATFORM}")
-    if lock.get("inputs_sha256") != input_digest(image, tools):
-        raise ValueError(f"{path.name}: build inputs changed; run make lock and review the new candidate")
+    ) != (1, target, PLATFORM):
+        raise ValueError(f"{path.name}: expected a v1 lock for {target} ({PLATFORM})")
+    if lock.get("inputs_sha256") != input_digest(image, tools, target):
+        raise ValueError(f"{path.name}: build inputs changed; run make lock TARGET={target} and review the new candidate")
     source = image.split("@", 1)[0]
     matching(lock.get("base_image"), rf"{re.escape(source)}@sha256:{SHA256}", "locked base image")
     apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
     external_tools = [tool for tool in tools if tool["source_type"] != "apt"]
     packages = lock.get("packages")
-    if not isinstance(packages, dict) or set(packages) != {tool["package"] for tool in apt_tools}:
+    expected_packages = {tool["package"] for tool in apt_tools} | runtime_packages(tools)
+    if not isinstance(packages, dict) or set(packages) != expected_packages:
         raise ValueError(f"{path.name}: package set does not match the selected tools")
     for name, metadata in packages.items():
         if not isinstance(metadata, dict) or metadata.get("architecture") not in (ARCH, "all"):
@@ -228,6 +243,7 @@ def prepare_context(context, lock, tools):
         file.write("set -eu\n")
         for tool in tools:
             tool_id = tool["tool_id"]
+            python = tool.get("python")
             if tool["source_type"] == "apt":
                 package = packages[tool["package"]]
                 source = {"type": "apt", "package": tool["package"], "artifact_url": package["artifact_url"]}
@@ -242,7 +258,16 @@ def prepare_context(context, lock, tools):
                 sources.stage_source(source, destination)
                 if "recipe" in tool:
                     shutil.copyfile(ROOT / tool["recipe"], destination / "install.sh")
-                plan.write(f"{tool_id}\t{source['type']}\t{tool['install_type']}\t{tool['entrypoint'][0]}\n")
+            if tool["source_type"] != "apt" or python is not None:
+                plan.write(
+                    f"{tool_id}\t{source['type']}\t{tool['install_type']}\t{tool['entrypoint'][0]}\t{python or '-'}\n"
+                )
+            runtime = {"type": tool["runtime_type"], "entrypoint": tool["entrypoint"]}
+            if python is not None:
+                runtime.update(
+                    python=python, environment=f"/opt/kali-pentest/environments/{tool_id}",
+                    packages={name: packages[name]["version"] for name in tool["runtime_packages"]},
+                )
             file.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
             file.write(f"entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])})\n")
             file.write('[ -f "$entrypoint" ] && [ -x "$entrypoint" ] || exit 1\n')
@@ -258,14 +283,14 @@ def prepare_context(context, lock, tools):
                 "version": version,
                 "architecture": architecture,
                 "install": tool["install_type"],
-                "runtime": {"type": "native", "entrypoint": tool["entrypoint"]},
+                "runtime": runtime,
                 "installation_status": "installed",
                 "verification_status": "passed" if tool["verify"] else "not_run",
                 "verification_command": tool["verify"],
             })
     (context / "verify-core.sh").chmod(0o644)
     (context / "tools.json").write_text(json_text({
-        "schema_version": 1, "platform": PLATFORM, "target": "core", "tools": records,
+        "schema_version": 1, "platform": PLATFORM, "target": lock["target"], "tools": records,
     }), encoding="utf-8")
 
 
@@ -283,8 +308,9 @@ def build_image(image, lock, tools):
     if image.removeprefix("docker.io/") == base_tag.removeprefix("docker.io/"):
         raise ValueError("Output must be tagged separately from the base image")
     build_id = uuid.uuid4().hex
+    target = lock["target"]
     candidate = f"kali-tool-images:candidate-{build_id}"
-    with tempfile.TemporaryDirectory(prefix="kali-core-") as directory:
+    with tempfile.TemporaryDirectory(prefix=f"kali-{target}-") as directory:
         context = Path(directory)
         prepare_context(context, lock, tools)
         docker(
@@ -295,14 +321,14 @@ def build_image(image, lock, tools):
         image_id = docker("image", "inspect", "--format", "{{.Id}}", candidate, capture=True).strip()
         matching(image_id, f"sha256:{SHA256}", "candidate image ID")
         smoke = RUNTIME_CHECK
-        if any(tool["tool_id"] == "jq" for tool in tools):
+        if any(tool["source_type"] == "apt" and tool["entrypoint"] == ["jq"] for tool in tools):
             smoke += """\n[ "$(printf '{\"answer\":42}\\n' | jq -r '.answer')" = 42 ]\n"""
         run_candidate(image_id, "-eu", "-c", smoke)
         files = {
             name: run_candidate(image_id, "-ec", 'cat "$1"', "export", f"/opt/kali-pentest/inventory/{name}", capture=True)
             for name in ("tools.json", "packages.tsv")
         }
-        destination = ROOT / "inventory" / build_id / "core" / PLATFORM.replace("/", "-")
+        destination = ROOT / "inventory" / build_id / target / PLATFORM.replace("/", "-")
         destination.mkdir(parents=True)
         for name, content in files.items():
             (destination / name).write_text(content, encoding="utf-8")
@@ -315,19 +341,22 @@ def build_image(image, lock, tools):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "lock", "approve-lock", "build"))
-    parser.add_argument("--image", default="kali-tool-images:core-0.2.0")
+    parser.add_argument("--target", default="core")
+    parser.add_argument("--image")
     args = parser.parse_args()
     try:
-        image, tools = load_registry()
+        image, tools = load_registry(target=args.target)
+        approved, candidate = lock_paths(args.target)
         if args.action == "check":
-            print(f"Core ({PLATFORM}): {', '.join(tool['tool_id'] for tool in tools) or 'no tools selected'}")
+            print(f"{args.target} ({PLATFORM}): {', '.join(tool['tool_id'] for tool in tools) or 'no tools selected'}")
         elif args.action == "lock":
-            generate_lock(image, tools)
+            generate_lock(image, tools, args.target)
         elif args.action == "approve-lock":
-            write_lock(LOCK, validated_lock(CANDIDATE, image, tools))
-            print("Approved lock saved to locks/tools.lock.json")
+            write_lock(approved, validated_lock(candidate, image, tools, args.target))
+            print(f"Approved lock saved to {approved.relative_to(ROOT)}")
         else:
-            build_image(args.image, validated_lock(LOCK, image, tools), tools)
+            output = args.image or f"kali-tool-images:{args.target}-0.3.0"
+            build_image(output, validated_lock(approved, image, tools, args.target), tools)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")
 

@@ -11,11 +11,13 @@ RUN --mount=type=bind,source=install-core.sh,target=/tmp/install-core.sh \
 FROM packages AS recipe-build
 RUN --network=none --mount=type=bind,source=install-recipes.sh,target=/tmp/install-recipes.sh \
     --mount=type=bind,source=sources,target=/tmp/locked-sources \
-    /bin/sh /tmp/install-recipes.sh /tmp/locked-sources /opt/kali-pentest/tools /opt/kali-pentest/links
+    /bin/sh /tmp/install-recipes.sh /tmp/locked-sources /opt/kali-pentest/tools \
+    /opt/kali-pentest/links /opt/kali-pentest/environments
 
 FROM packages AS runtime
 COPY --from=recipe-build /opt/kali-pentest/tools/ /opt/kali-pentest/tools/
 COPY --from=recipe-build /opt/kali-pentest/links/ /usr/local/bin/
+COPY --from=recipe-build /opt/kali-pentest/environments/ /opt/kali-pentest/environments/
 
 RUN install -d -m 0755 /opt/kali-pentest/inventory /opt/kali-pentest/home \
     && install -d -m 0755 -o 10001 -g 10001 /workspace /opt/kali-pentest/home/tool

@@ -1,0 +1,16 @@
+{
+  "base_image": "docker.io/library/debian:bookworm-slim@sha256:c67e92c8099ba22853ab4cfda7cfb494d253d6012ca82dee98ba8976772af018",
+  "inputs_sha256": "0f0f7c79c52ddb3ba8be41f02a2ab5cbdcd4a14bc9fe003cecfb9bf9b8c286ba",
+  "packages": {
+    "jq": {
+      "architecture": "amd64",
+      "artifact_url": "http://deb.debian.org/debian-security/pool/updates/main/j/jq/jq_1.6-2.1%2bdeb12u3_amd64.deb",
+      "sha256": "c25f3fda201207ed98b1d63686f2d81b9dfeb99f1ab2d1d35fb3f7b6a1c107dc",
+      "version": "1.6-2.1+deb12u3"
+    }
+  },
+  "platform": "linux/amd64",
+  "schema_version": 1,
+  "sources": {},
+  "target": "legacy"
+}

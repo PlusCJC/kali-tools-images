@@ -1,20 +1,21 @@
 PYTHON ?= python3
-IMAGE ?= kali-tool-images:core-0.2.0
-export IMAGE
+TARGET ?= core
+IMAGE ?= kali-tool-images:$(TARGET)-0.3.0
+export TARGET IMAGE
 
 .PHONY: check lock approve-lock build test
 
 check:
-	$(PYTHON) -m manager.build check
+	$(PYTHON) -m manager.build check --target "$$TARGET"
 
 lock:
-	$(PYTHON) -m manager.build lock
+	$(PYTHON) -m manager.build lock --target "$$TARGET"
 
 approve-lock:
-	$(PYTHON) -m manager.build approve-lock
+	$(PYTHON) -m manager.build approve-lock --target "$$TARGET"
 
 build:
-	$(PYTHON) -m manager.build build --image "$$IMAGE"
+	$(PYTHON) -m manager.build build --target "$$TARGET" --image "$$IMAGE"
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v

@@ -62,14 +62,17 @@ def https_url(value, location):
     return value
 
 
-def normalize_tool(tool, tool_id, lifecycle, location):
+def normalize_tool(tool, tool_id, lifecycle, location, *, target_kind="standard"):
     source = mapping(tool.get("source"), "type package url sha256", f"{location}.source")
     version = mapping(tool.get("version", {}), "tracking ref", f"{location}.version")
     install = mapping(tool.get("install", {}), "type", f"{location}.install")
-    runtime = mapping(tool.get("runtime"), "type entrypoint", f"{location}.runtime")
+    runtime = mapping(tool.get("runtime"), "type entrypoint python", f"{location}.runtime")
     update = mapping(tool.get("update", {}), "policy", f"{location}.update")
-    if runtime.get("type", "native") != "native":
-        raise ValueError(f"{location}.runtime.type: expected native")
+    runtime_type = runtime.get("type", "native")
+    if runtime_type not in ("native", "python-venv", "container"):
+        raise ValueError(f"{location}.runtime.type: expected native, python-venv or container")
+    if runtime_type == "container" and target_kind != "legacy":
+        raise ValueError(f"{location}: container runtime requires a legacy target")
 
     policy = update.get("policy", "review")
     if policy not in ("review", "pinned", "manual"):
@@ -99,7 +102,16 @@ def normalize_tool(tool, tool_id, lifecycle, location):
         "update_policy": policy,
         "entrypoint": entrypoint,
         "verify": verification,
+        "runtime_type": runtime_type,
     }
+    if runtime_type == "python-venv":
+        python = matching(runtime.get("python"), r"3(?:\.[0-9]+)?", f"{location}.runtime.python")
+        interpreter = f"python{python}"
+        normalized.update(python=python, runtime_packages=[interpreter, f"{interpreter}-venv"])
+        matching(entrypoint[0], r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", f"{location}.runtime.entrypoint")
+    elif "python" in runtime:
+        raise ValueError(f"{location}.runtime.python: only applies to python-venv")
+
     if normalized["source_type"] == "apt":
         mapping(source, "type package", f"{location}.source")
         if version.get("tracking", "package") != "package" or normalized["install_type"] != "standard":
@@ -107,6 +119,8 @@ def normalize_tool(tool, tool_id, lifecycle, location):
         if pin is not None:
             matching(pin, VERSION, f"{location}.version.ref")
         normalized["package"] = matching(source.get("package", tool_id), r"[a-z0-9][a-z0-9+.-]+", location)
+        if runtime_type == "python-venv" and normalized["package"] != normalized["runtime_packages"][0]:
+            raise ValueError(f"{location}: use the interpreter APT package for a venv launcher")
         return normalized
 
     if normalized["source_type"] not in ("git", "release"):
@@ -126,6 +140,8 @@ def normalize_tool(tool, tool_id, lifecycle, location):
             raise ValueError(f"{location}: Release requires release tracking and a standard or recipe install")
         matching(pin, r"[0-9A-Za-z][0-9A-Za-z._+-]*", f"{location}.version.ref")
         normalized["expected_sha256"] = matching(source.get("sha256"), SHA256, f"{location}.source.sha256")
+    if runtime_type == "python-venv" and normalized["install_type"] != "recipe":
+        raise ValueError(f"{location}: a Python source or Release artifact requires a recipe")
 
     if normalized["install_type"] == "recipe":
         normalized["recipe"] = f"recipes/{tool_id}/install.sh"
@@ -136,23 +152,36 @@ def normalize_tool(tool, tool_id, lifecycle, location):
     return normalized
 
 
-def load_registry(path=CONFIG):
+def load_registry(path=CONFIG, target="core"):
     config = mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "schema_version base targets tools assets", str(path))
     if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
         raise ValueError(f"{path}: expected schema_version: 1")
     if config.get("assets"):
-        raise ValueError(f"{path}: external assets are not supported by Core v0.2.0")
+        raise ValueError(f"{path}: external assets are not supported in v0.3.0")
 
     base = mapping(config.get("base"), "image", "base")
-    image = matching(base.get("image"), IMAGE_REF, "base.image")
-    targets = mapping(config.get("targets"), "core", "targets")
-    core = mapping(targets.get("core"), "platforms profiles lifecycles", "targets.core")
-    if core.get("platforms") != [PLATFORM]:
-        raise ValueError(f"targets.core.platforms: expected [{PLATFORM}]")
-    profiles = set(strings(core.get("profiles"), "targets.core.profiles"))
-    lifecycles = set(strings(core.get("lifecycles"), "targets.core.lifecycles"))
-    if lifecycles - LIFECYCLES:
-        raise ValueError("targets.core.lifecycles: unknown lifecycle")
+    default_image = matching(base.get("image"), IMAGE_REF, "base.image")
+    targets = config.get("targets")
+    if not isinstance(targets, dict) or target not in targets:
+        raise ValueError(f"targets: unknown target {target!r}")
+    known_profiles = set()
+    for target_id, raw in targets.items():
+        matching(target_id, r"[a-z0-9][a-z0-9-]*", "target ID")
+        entry = mapping(raw, "kind base platforms profiles lifecycles", f"targets.{target_id}")
+        known_profiles.update(strings(entry.get("profiles"), f"targets.{target_id}.profiles"))
+    selected_target = targets[target]
+    location = f"targets.{target}"
+    if selected_target.get("platforms") != [PLATFORM]:
+        raise ValueError(f"{location}.platforms: expected [{PLATFORM}]")
+    profiles = set(selected_target["profiles"])
+    lifecycles = set(strings(selected_target.get("lifecycles"), f"{location}.lifecycles"))
+    kind = selected_target.get("kind", "standard")
+    if lifecycles - LIFECYCLES or kind not in ("standard", "legacy"):
+        raise ValueError(f"{location}: invalid target kind or lifecycle")
+    if "legacy" in lifecycles and kind != "legacy":
+        raise ValueError(f"{location}: tools with a legacy lifecycle require a legacy target")
+    target_base = mapping(selected_target.get("base", {}), "image", f"{location}.base")
+    image = matching(target_base.get("image", default_image), IMAGE_REF, f"{location}.base.image")
 
     if not isinstance(config.get("tools"), list):
         raise ValueError("tools: expected a list")
@@ -169,25 +198,28 @@ def load_registry(path=CONFIG):
             raise ValueError(f"{location}.id: duplicate tool {tool_id}")
         seen_ids.add(tool_id)
         groups = set(strings(tool.get("profiles"), f"{location}.profiles"))
-        if groups - profiles:
-            raise ValueError(f"{location}.profiles: unknown profiles {', '.join(sorted(groups - profiles))}")
+        if groups - known_profiles:
+            raise ValueError(f"{location}.profiles: unknown profiles {', '.join(sorted(groups - known_profiles))}")
         lifecycle = tool.get("lifecycle", "active")
         enabled = tool.get("enabled", True)
         if type(enabled) is not bool or not isinstance(lifecycle, str) or lifecycle not in LIFECYCLES:
             raise ValueError(f"{location}: invalid enabled or lifecycle")
-        if enabled and lifecycle in lifecycles and lifecycle != "archived":
-            selected.append(normalize_tool(tool, tool_id, lifecycle, location))
-    recipe_commands = [tool["entrypoint"][0] for tool in selected if tool["source_type"] != "apt"]
-    if len(recipe_commands) != len(set(recipe_commands)):
-        raise ValueError("Selected Git and Release tools must have distinct entrypoints")
+        if enabled and groups & profiles and lifecycle in lifecycles and lifecycle != "archived":
+            selected.append(normalize_tool(tool, tool_id, lifecycle, location, target_kind=kind))
+    staged_commands = [
+        tool["entrypoint"][0] for tool in selected
+        if tool["source_type"] != "apt" or tool["runtime_type"] == "python-venv"
+    ]
+    if len(staged_commands) != len(set(staged_commands)):
+        raise ValueError("Selected custom installations and venv launchers must have distinct entrypoints")
     return image, sorted(selected, key=lambda tool: tool["tool_id"])
 
 
-def input_digest(image, tools):
+def input_digest(image, tools, target="core"):
     files = sorted(set(BUILD_FILES) | {tool["recipe"] for tool in tools if "recipe" in tool})
     inputs = {
         "base": image,
-        "target": "core",
+        "target": target,
         "platform": PLATFORM,
         "tools": [
             {key: value for key, value in tool.items() if key not in {"name", "category", "lifecycle"}}

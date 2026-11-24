@@ -89,19 +89,21 @@ class SourceTests(unittest.TestCase):
         }, "fixture-release", "active", "tool")
         record = {"type": "release", "url": self.url, "ref": "v1", "tracking": "release", "sha256": self.digest}
         with patch.object(sources, "stage_source") as stage:
-            build.prepare_context(self.root, {"packages": {}, "sources": {"fixture-release": record}}, [tool])
+            build.prepare_context(self.root, {
+                "target": "core", "packages": {}, "sources": {"fixture-release": record},
+            }, [tool])
         stage.assert_called_once_with(record, self.root / "sources/fixture-release")
         documents = json.loads((self.root / "tools.json").read_text())
         self.assertEqual(documents["tools"][0]["version"], "v1")
         self.assertEqual(documents["tools"][0]["source"]["sha256"], self.digest)
         self.assertEqual((self.root / "sources/plan.tsv").read_text(),
-                         "fixture-release\trelease\tstandard\tfixture-release\n")
+                         "fixture-release\trelease\tstandard\tfixture-release\t-\n")
 
     def test_recipe_must_produce_executable_and_can_retry(self):
         bundle = self.root / "bundle"
         source = bundle / "fixture"
         source.mkdir(parents=True)
-        (bundle / "plan.tsv").write_text("fixture\tgit\trecipe\tfixture-git\n")
+        (bundle / "plan.tsv").write_text("fixture\tgit\trecipe\tfixture-git\t-\n")
         with tarfile.open(source / "source.tar", "w") as archive:
             entry = tarfile.TarInfo("sample.sh")
             entry.size = len(self.program)
@@ -110,7 +112,7 @@ class SourceTests(unittest.TestCase):
         script.write_text("exit 0\n")
         command = ["sh", str(registry.ROOT / "docker/install-recipes.sh"), str(bundle)]
         failure = subprocess.run(
-            [*command, str(self.root / "first/tools"), str(self.root / "first/links")],
+            [*command, str(self.root / "first/tools"), str(self.root / "first/links"), str(self.root / "first/envs")],
             capture_output=True, text=True,
         )
         self.assertNotEqual(failure.returncode, 0)
@@ -119,6 +121,7 @@ class SourceTests(unittest.TestCase):
 
         script.write_text('install -m 0755 "$SOURCE_DIR/sample.sh" "$INSTALL_PREFIX/bin/fixture-git"\n')
         links = self.root / "retry/links"
-        subprocess.run([*command, str(self.root / "retry/tools"), str(links)], check=True, capture_output=True)
+        subprocess.run([*command, str(self.root / "retry/tools"), str(links), str(self.root / "retry/envs")],
+                       check=True, capture_output=True)
         result = subprocess.run([str(links / "fixture-git")], check=True, capture_output=True, text=True)
         self.assertEqual(result.stdout, "fixture\n")
