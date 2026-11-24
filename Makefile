@@ -6,7 +6,7 @@ BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases
 export TARGET IMAGE VERSION BUILD_VERSION RELEASE_ROOT
 
-.PHONY: check lock approve-lock build test docs check-update release replay rollback
+.PHONY: check lock approve-lock build run inventory test docs check-update release replay rollback
 
 check:
 	$(PYTHON) -m manager.build check --target "$$TARGET"
@@ -19,6 +19,12 @@ approve-lock:
 
 build:
 	$(PYTHON) -m manager.build build --target "$$TARGET" --image "$$IMAGE"
+
+run:
+	docker run --rm -it --platform linux/amd64 --pull=never "$$IMAGE"
+
+inventory:
+	@docker run --rm --platform linux/amd64 --pull=never --network none --cap-drop ALL --security-opt no-new-privileges --entrypoint /usr/local/bin/ktools "$$IMAGE" export --json
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v

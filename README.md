@@ -56,6 +56,8 @@ Release 标准安装接收目标平台的单个可执行文件。归档或需特
 
 ## 查询与总览
 
+`make run` 启动本地 Core 的交互式 Shell。用 `make inventory` 从当前标签重新导出工具清单 JSON，可重定向到所需位置。两者均接受 `IMAGE` 参数以指定已经构建的镜像。
+
 镜像内的 `ktools` 使用标准库 Python，解释器进入对应目标的 APT 锁。可用 `list --category data`、`info jq`、`search jq`、`version jq` 和 `export --json` 读取资产清单。`ktools verify [工具 ID]` 在当前容器中复核入口、虚拟环境和软件包版本，单独输出结果。复核失败时返回非零退出码，镜像内的构建记录保持原值。
 
 宿主执行 `make docs`，按平台选取 Core 最近导出的清单并生成 `docs/TOOLS.md`。表中的部署状态为 `unknown`，因为构建结果和宿主实际部署状态由不同来源记录。直接查询历史资产时使用 `python3 -m manager.inventory --manifest <清单路径> list`。

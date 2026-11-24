@@ -159,10 +159,19 @@ def restore(root, version, activate_stable):
 
 
 def publish(root, version, build_version=None):
-    before = stable_token(root)
+    image_tag = f"kali-tool-images:core-{build_version or version}"
     with serialize(root):
+        before = stable_token(root)
         target_dir = root / version
+        record_path = target_dir / "release.json"
         if target_dir.exists():
+            if record_path.is_file() and json.loads(before or b"null") == {
+                "version": version, "record_sha256": file_sha256(record_path),
+            }:
+                record = json.loads(record_path.read_text())
+                if [target.get("image") for target in record["targets"]] == [image_tag]:
+                    print(record_path)
+                    return
             raise ValueError(f"{version}: release already exists; use rollback or select a new version")
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip():
@@ -181,7 +190,7 @@ def publish(root, version, build_version=None):
                 raise ValueError(f"{version}: another process published this release")
             staged.rename(target_dir)
     activate(root, version, before)
-    print(target_dir / "release.json")
+    print(record_path)
 
 
 def main():

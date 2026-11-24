@@ -53,6 +53,21 @@ class ReleaseTests(unittest.TestCase):
                 release.activate(root, "0.5.0", before)
             self.assertEqual(json.loads(release.stable_token(root))["version"], "0.4.0")
 
+    def test_republishing_active_core_release_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build.write_lock(root / "0.6.0/release.json", {
+                "version": "0.6.0", "targets": [{"image": "kali-tool-images:core-0.6.0"}],
+            })
+            release.activate(root, "0.6.0", None)
+            before = release.stable_token(root)
+            with patch.object(release, "export_target") as export:
+                release.publish(root, "0.6.0")
+                with self.assertRaisesRegex(ValueError, "release already exists"):
+                    release.publish(root, "0.6.0", "0.4.0")
+                export.assert_not_called()
+            self.assertEqual(release.stable_token(root), before)
+
     def test_rollback_validates_all_archives_before_loading(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
