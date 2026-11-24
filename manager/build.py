@@ -1,7 +1,8 @@
-"""Resolve and build a Core image from an approved lock."""
+"""Resolve the penetration-testing tool lock and build the Core image."""
 
 import argparse
 import difflib
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -14,15 +15,14 @@ import uuid
 
 import yaml
 
-from . import conda, sources
-from .inventory import read_manifest
+from . import sources
+from .inventory import file_sha256, read_manifest
 from .registry import PLATFORM, ROOT, SHA256, VERSION, input_digest, load_registry, matching
 
 
 LOCK = ROOT / "locks/tools.lock.json"
-CANDIDATE = LOCK.with_name("tools.lock.candidate.json")
+ENVIRONMENT_LOCK = ROOT / "locks/environment.lock.json"
 ARCH = PLATFORM.split("/")[1]
-APT_URI = r"https?://[^\s]+"
 
 APT_LOOKUP = r"""
 export LC_ALL=C
@@ -39,8 +39,12 @@ for spec do
         fi
     fi
     printf '@package %s\n' "$package"
-    apt-cache show "$package=$version"
-    apt-get -o Acquire::ForceHash=sha256 --print-uris download "$package=$version"
+    if metadata=$(apt-cache show "$package=$version" 2>/dev/null) &&
+       uri=$(apt-get -o Acquire::ForceHash=sha256 --print-uris download "$package=$version" 2>/dev/null); then
+        printf '%s\n%s\n' "$metadata" "$uri"
+    else
+        printf '@missing\n'
+    fi
 done
 """
 
@@ -48,12 +52,11 @@ RUNTIME_CHECK = """
 [ "$(id -u)" -ne 0 ]
 [ "$PWD" = /workspace ]
 [ "$(command -v python3)" = /usr/bin/python3 ]
+/usr/bin/python3 -I -c 'import json; assert json.loads("42") == 42'
 probe=$(mktemp /workspace/.core-check.XXXXXX)
 rm -- "$probe"
-for file in tools.json packages.tsv; do
-    path=/opt/kali-pentest/inventory/$file
-    [ -r "$path" ] && [ ! -w "$path" ] || exit 1
-done
+manifest=/opt/kali-pentest/inventory/tools.json
+[ -r "$manifest" ] && [ ! -w "$manifest" ]
 """
 
 
@@ -67,10 +70,14 @@ def json_text(value):
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
-def write_lock(path, lock):
+def lock_digest(lock):
+    return hashlib.sha256(json_text(lock).encode("utf-8")).hexdigest()
+
+
+def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
-        file.write(json_text(lock))
+        file.write(json_text(value))
         temporary = Path(file.name)
     try:
         temporary.replace(path)
@@ -79,12 +86,13 @@ def write_lock(path, lock):
 
 
 def resolve_base(image):
+    if "@" in image:
+        return image
     manifest = json.loads(docker("buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", image, capture=True))
     if "manifests" in manifest:
         matches = [
             entry["digest"] for entry in manifest["manifests"]
-            if entry.get("platform", {}).get("os") == "linux"
-            and entry["platform"].get("architecture") == ARCH
+            if entry.get("platform", {}).get("os") == "linux" and entry["platform"].get("architecture") == ARCH
         ]
         if len(matches) != 1:
             raise ValueError(f"{image}: expected exactly one manifest for {PLATFORM}")
@@ -92,44 +100,39 @@ def resolve_base(image):
     else:
         digest = manifest.get("digest")
     matching(digest, f"sha256:{SHA256}", f"{image} digest")
-    return f"{image.split('@', 1)[0]}@{digest}"
+    return f"{image}@{digest}"
 
 
-def apt_specs(tools, previous):
+def apt_specs(tools, previous, refresh=False):
     specs = {}
     for tool in tools:
+        tool_id = tool["tool_id"]
         name = tool["package"]
         desired = tool["version_ref"] or ""
-        if tool["update_policy"] != "review" and not desired:
-            existing = previous.get(name)
-            if existing is None:
-                raise ValueError(f"{tool['tool_id']}: set version.ref for the first lock")
-            desired = existing["version"]
+        if not desired:
+            existing = previous.get(tool_id, {})
+            if existing.get("package") == name and (not refresh or tool["update_policy"] != "review"):
+                desired = existing["version"]
+            elif tool["update_policy"] != "review":
+                raise ValueError(f"{tool_id}: set version.ref for the first lock")
         if name in specs and specs[name] != desired:
             raise ValueError(f"{name}: conflicting APT version requests")
         specs[name] = desired
     return specs
 
 
-def runtime_packages(tools):
-    return {"python3"} | {package for tool in tools for package in tool.get("runtime_packages", [])}
-
-
-def lock_paths(target):
-    if target != "core":
-        raise ValueError(f"{target}: Core is the only build target")
-    return LOCK, CANDIDATE
-
-
-def parse_apt_metadata(output, specs):
+def parse_apt_metadata(output, specs, *, allow_missing=False):
     sections = re.split(r"^@package ([a-z0-9][a-z0-9+.-]+)\n", output, flags=re.M)
     packages = {}
     for name, section in zip(sections[1::2], sections[2::2]):
+        if section.strip() == "@missing":
+            if allow_missing:
+                continue
+            raise ValueError(f"{name}: locked package version is unavailable; review with make check-update")
         meta, uri = section.strip().rsplit("\n", 1)
         fields = shlex.split(uri)
         if len(fields) != 4 or not fields[3].startswith("SHA256:"):
-            raise ValueError(f"{name}: expected an authenticated APT download URI with SHA-256")
-        source = matching(fields[0], APT_URI, f"{name} APT artifact URL")
+            raise ValueError(f"{name}: expected an authenticated APT download with SHA-256")
         digest = matching(fields[3][7:], SHA256, f"{name} SHA-256")
         records = set()
         for stanza in re.split(r"\n\s*\n", meta):
@@ -142,48 +145,90 @@ def parse_apt_metadata(output, specs):
         if arch not in (ARCH, "all") or (specs.get(name) and specs[name] != version):
             raise ValueError(f"{name}: unexpected package architecture or version")
         packages[name] = {
-            "architecture": arch,
-            "version": matching(version, VERSION, f"{name} version"),
-            "sha256": digest,
-            "artifact_url": source,
+            "type": "apt", "package": name, "architecture": arch,
+            "version": matching(version, VERSION, f"{name} version"), "sha256": digest,
         }
-    if set(packages) != set(specs):
+    if not packages.keys() <= specs.keys() or (not allow_missing and packages.keys() != specs.keys()):
         raise ValueError("APT lookup returned a different package set")
     return packages
 
 
-def generate_lock(image, tools, target="core", *, external_runtimes=None, refresh_conda=False):
-    approved, candidate = lock_paths(target)
-    previous_text = approved.read_text(encoding="utf-8") if approved.exists() else ""
-    previous = json.loads(previous_text) if previous_text else {}
-    apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
-    external_tools = [tool for tool in tools if tool["source_type"] in ("git", "release")]
-    specs = apt_specs(apt_tools, previous.get("packages", {}))
-    for package in sorted(runtime_packages(tools)):
-        specs.setdefault(package, "")
-    base = resolve_base(image)
-    packages = {}
-    if specs:
-        output = docker(
-            "run", "--rm", "--platform", PLATFORM, "--user", "0", "--entrypoint", "/bin/sh", base,
-            "-eu", "-c", APT_LOOKUP, "lock", *(f"{name}={version}" for name, version in specs.items()),
-            capture=True,
-        )
-        packages = parse_apt_metadata(output, specs)
-    external = sources.resolve_sources(external_tools, previous.get("sources", {}))
-    prior_conda = previous.get("conda", {}) if previous.get("base_image") == base and not refresh_conda else {}
+def lookup_apt(base, specs, *, allow_missing=False):
+    if not specs:
+        return {}
+    output = docker(
+        "run", "--rm", "--platform", PLATFORM, "--user", "0", "--entrypoint", "/bin/sh",
+        base, "-eu", "-c", APT_LOOKUP, "lock",
+        *(f"{name}={version}" for name, version in specs.items()), capture=True,
+    )
+    return parse_apt_metadata(output, specs, allow_missing=allow_missing)
+
+
+def environment_lock(registry):
     lock = {
-        "schema_version": 1,
-        "target": target,
-        "platform": PLATFORM,
-        "base_image": base,
-        "inputs_sha256": input_digest(image, tools, target),
-        "packages": packages,
-        "sources": external,
-        "external_runtimes": external_runtimes,
-        "conda": conda.resolve(base, tools, docker, prior_conda),
+        "kind": "environment-lock", "schema_version": 1, "platform": PLATFORM,
+        "base_image": resolve_base(registry.image),
     }
-    write_lock(candidate, lock)
+    if registry.conda_installer is not None:
+        lock["conda"] = registry.conda_installer
+    return lock
+
+
+def validated_environment(path, registry):
+    if not path.exists():
+        raise ValueError(f"{path.name} is missing; run make lock SCOPE=environment")
+    lock = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(lock, dict) or not {"kind", "schema_version", "platform", "base_image"} <= lock.keys() or (
+        lock.keys() - {"kind", "schema_version", "platform", "base_image", "conda"}
+        or (lock["kind"], lock["schema_version"], lock["platform"]) != ("environment-lock", 1, PLATFORM)
+    ):
+        raise ValueError(f"{path.name}: expected a v1 environment lock ({PLATFORM})")
+    image, separator, digest = registry.image.partition("@")
+    suffix = re.escape(digest) if separator else f"sha256:{SHA256}"
+    matching(lock["base_image"], f"{re.escape(image)}@{suffix}", "locked base image")
+    if lock.get("conda") != registry.conda_installer:
+        raise ValueError(f"{path.name}: Conda installer differs from environment.conda")
+    return lock
+
+
+def check_environment_tools(environment, previous_tools):
+    apt = {tool_id: entry for tool_id, entry in previous_tools.items() if entry.get("type") == "apt"}
+    specs = {entry["package"]: entry["version"] for entry in apt.values()}
+    available = lookup_apt(environment["base_image"], specs, allow_missing=True)
+    for tool_id, entry in sorted(apt.items()):
+        if available.get(entry["package"]) != entry:
+            print(f"{tool_id}: {entry['package']}={entry['version']} is unavailable or changed in the candidate environment",
+                  file=sys.stderr)
+
+
+def tool_lock(registry, environment, previous, *, refresh=False):
+    apt_tools = [tool for tool in registry.tools if tool["source_type"] == "apt"]
+    other_tools = [tool for tool in registry.tools if tool["source_type"] != "apt"]
+    previous_tools = previous.get("tools", {})
+    if previous.get("schema_version") == 1:
+        previous_tools = dict(previous.get("sources", {}))
+        for tool in apt_tools:
+            name = tool["package"]
+            if name in previous.get("packages", {}):
+                previous_tools[tool["tool_id"]] = {"package": name, **previous["packages"][name]}
+    specs = apt_specs(apt_tools, previous_tools, refresh)
+    packages = lookup_apt(environment["base_image"], specs)
+    locked = sources.resolve_sources(other_tools, previous_tools, refresh=refresh)
+    locked.update({tool["tool_id"]: packages[tool["package"]] for tool in apt_tools})
+    return {"kind": "tool-lock", "schema_version": 2, "platform": PLATFORM, "tools": locked}
+
+
+def generate_lock(registry, approved, candidate, *, refresh=False):
+    previous_text = approved.read_text(encoding="utf-8") if approved.exists() else ""
+    if approved == ENVIRONMENT_LOCK:
+        lock = environment_lock(registry)
+        if LOCK.exists():
+            check_environment_tools(lock, json.loads(LOCK.read_text(encoding="utf-8")).get("tools", {}))
+    else:
+        environment = validated_environment(ENVIRONMENT_LOCK, registry)
+        previous = json.loads(previous_text) if previous_text else {}
+        lock = tool_lock(registry, environment, previous, refresh=refresh)
+    write_json(candidate, lock)
     sys.stdout.writelines(difflib.unified_diff(
         previous_text.splitlines(keepends=True), json_text(lock).splitlines(keepends=True),
         fromfile=str(approved.relative_to(ROOT)), tofile=str(candidate.relative_to(ROOT)),
@@ -191,136 +236,118 @@ def generate_lock(image, tools, target="core", *, external_runtimes=None, refres
     print(f"Candidate saved to {candidate.relative_to(ROOT)}")
 
 
-def validated_lock(path, image, tools, target="core", *, external_runtimes=None):
+def validated_lock(path, tools):
     if not path.exists():
-        raise ValueError(f"{path.name} is missing; generate and review a candidate with make lock TARGET={target}")
+        raise ValueError(f"{path.name} is missing; generate and review a candidate with make lock")
     lock = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(lock, dict) or (
-        lock.get("schema_version"), lock.get("target"), lock.get("platform")
-    ) != (1, target, PLATFORM):
-        raise ValueError(f"{path.name}: expected a v1 lock for {target} ({PLATFORM})")
-    if (
-        lock.get("inputs_sha256") != input_digest(image, tools, target)
-        or lock.get("external_runtimes") != external_runtimes
-    ):
-        raise ValueError(f"{path.name}: build inputs changed; run make lock TARGET={target} and review the new candidate")
-    source = image.split("@", 1)[0]
-    matching(lock.get("base_image"), rf"{re.escape(source)}@sha256:{SHA256}", "locked base image")
-    apt_tools = [tool for tool in tools if tool["source_type"] == "apt"]
-    external_tools = [tool for tool in tools if tool["source_type"] in ("git", "release")]
-    packages = lock.get("packages")
-    expected_packages = {tool["package"] for tool in apt_tools} | runtime_packages(tools)
-    if not isinstance(packages, dict) or set(packages) != expected_packages:
-        raise ValueError(f"{path.name}: package set does not match the selected tools")
-    for name, metadata in packages.items():
-        if not isinstance(metadata, dict) or metadata.get("architecture") not in (ARCH, "all"):
-            raise ValueError(f"{name}: invalid locked package architecture")
-        matching(metadata.get("version"), VERSION, f"{name} locked version")
-        matching(metadata.get("sha256"), SHA256, f"{name} locked SHA-256")
-        matching(metadata.get("artifact_url"), APT_URI, f"{name} locked artifact URL")
-    for tool in apt_tools:
-        pin = tool["version_ref"]
-        if pin is not None and packages[tool["package"]]["version"] != pin:
-            raise ValueError(f"{tool['tool_id']}: locked package version differs from version.ref")
-    external = lock.get("sources", {})
-    if not isinstance(external, dict) or set(external) != {tool["tool_id"] for tool in external_tools}:
-        raise ValueError(f"{path.name}: source set does not match the selected tools")
-    for tool in external_tools:
-        sources.validate_source(tool, external[tool["tool_id"]])
-    conda.validate_lock(lock.get("conda"), tools)
+    if not isinstance(lock, dict) or set(lock) != {"kind", "schema_version", "platform", "tools"} or (
+        lock["kind"], lock["schema_version"], lock["platform"]
+    ) != ("tool-lock", 2, PLATFORM):
+        raise ValueError(f"{path.name}: expected a v2 tool lock ({PLATFORM}); run make lock")
+    entries = lock["tools"]
+    if not isinstance(entries, dict) or entries.keys() != {tool["tool_id"] for tool in tools}:
+        raise ValueError(f"{path.name}: lock does not match the selected tools; run make lock")
+    apt_packages = {}
+    for tool in tools:
+        tool_id = tool["tool_id"]
+        entry = entries[tool_id]
+        if tool["source_type"] != "apt":
+            sources.validate_source(tool, entry)
+            continue
+        if not isinstance(entry, dict) or set(entry) != {"type", "package", "architecture", "version", "sha256"} or (
+            entry["type"] != "apt" or entry["package"] != tool["package"] or entry["architecture"] not in (ARCH, "all")
+        ):
+            raise ValueError(f"{tool_id}: locked APT package differs from the registry")
+        version = matching(entry["version"], VERSION, f"{tool_id} locked version")
+        matching(entry["sha256"], SHA256, f"{tool_id} locked SHA-256")
+        if tool["version_ref"] is not None and version != tool["version_ref"]:
+            raise ValueError(f"{tool_id}: locked package version differs from version.ref")
+        name = entry["package"]
+        if apt_packages.setdefault(name, entry) != entry:
+            raise ValueError(f"{name}: conflicting APT package locks")
     return lock
 
 
-def prepare_context(context, lock, tools):
-    # Stage only the files consumed by the build.
+def stage_conda(folder, installer):
+    folder.mkdir()
+    if installer is None:
+        return
+    digest = installer["sha256"]
+    artifact = folder / "miniforge.sh"
+    cached = ROOT / ".cache/conda" / digest
+    if cached.is_file() and file_sha256(cached) == digest:
+        shutil.copyfile(cached, artifact)
+    else:
+        sources.download_release(installer["url"], digest, artifact)
+    (folder / "SHA256SUMS").write_text(f"{digest}  miniforge.sh\n", encoding="utf-8")
+
+
+def prepare_context(context, lock, registry, environment):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
-    shutil.copyfile(ROOT / "docker/install-core.sh", context / "install-core.sh")
-    shutil.copyfile(ROOT / "docker/install-recipes.sh", context / "install-recipes.sh")
-    shutil.copyfile(ROOT / "docker/install-conda.sh", context / "install-conda.sh")
+    for script in ("install-core.sh", "install-recipes.sh", "install-conda.sh"):
+        shutil.copyfile(ROOT / "docker" / script, context / script)
     shutil.copyfile(ROOT / "manager/inventory.py", context / "ktools")
     bundle = context / "sources"
     bundle.mkdir()
-    conda_lock = lock.get("conda", {})
-    conda.stage_bundle(context / "conda", conda_lock)
-    packages = lock["packages"]
-    with (context / "packages.lock.tsv").open("w", encoding="utf-8") as file:
-        for name, package in sorted(packages.items()):
-            file.write(f"{name}\t{package['architecture']}\t{package['version']}\t{package['sha256']}\n")
+    stage_conda(context / "conda", environment.get("conda"))
+
+    entries = lock["tools"]
+    packages = {entry["package"]: entry for entry in entries.values() if entry["type"] == "apt"}
+    package_plan = (
+        f"{name}\t{entry['architecture']}\t{entry['version']}\t{entry['sha256']}\n"
+        for name, entry in sorted(packages.items())
+    )
+    (context / "packages.lock.tsv").write_text("".join(package_plan), encoding="utf-8")
+    runtime_packages = {"python3"} | {package for tool in registry.tools for package in tool.get("runtime_packages", [])}
+    (context / "runtime-packages").write_text("".join(f"{name}\n" for name in sorted(runtime_packages)), encoding="utf-8")
 
     records = []
     with (
-        (context / "verify-core.sh").open("w", encoding="utf-8") as file,
+        (context / "verify-core.sh").open("w", encoding="utf-8") as checks,
         (bundle / "plan.tsv").open("w", encoding="utf-8") as plan,
     ):
-        file.write("set -eu\n")
-        for tool in tools:
+        checks.write("set -eu\n/usr/bin/python3 -I -c 'import sys; assert sys.prefix == \"/usr\"'\n")
+        if environment.get("conda") is not None:
+            checks.write('conda run --no-capture-output -p /opt/conda python -I -c '
+                         '\'import sys; assert sys.prefix == "/opt/conda"\'\n')
+        for tool in registry.tools:
             tool_id = tool["tool_id"]
+            entry = entries[tool_id]
+            source_type = entry["type"]
             python = tool.get("python")
-            conda_packages = conda_lock.get("environments", {}).get(tool_id)
-            if tool["source_type"] == "apt":
-                package = packages[tool["package"]]
-                source = {"type": "apt", "package": tool["package"], "artifact_url": package["artifact_url"]}
-                version = package["version"]
-                architecture = package["architecture"]
-            elif tool["source_type"] == "conda":
-                package = conda_packages[tool["package"]]
-                source = {"type": "conda", "package": tool["package"], **package}
-                version = package["version"]
-                architecture = "all" if "/noarch/" in package["url"] else ARCH
+            source = {"type": source_type}
+            if source_type == "apt":
+                version = entry["version"]
+                source["package"] = entry["package"]
             else:
-                source = lock["sources"][tool_id]
-                version = source.get("commit", source["ref"])
-                architecture = ARCH
+                version = entry.get("commit", entry["ref"])
                 destination = bundle / tool_id
                 destination.mkdir()
-                sources.stage_source(source, destination)
+                sources.stage_source(entry, destination)
                 if "recipe" in tool:
                     shutil.copyfile(ROOT / tool["recipe"], destination / "install.sh")
-            if tool["source_type"] != "apt" or python is not None:
-                fields = [tool_id, source["type"], tool["install_type"], tool["entrypoint"][0], python or "-"]
-                if conda_packages is not None:
-                    fields.append(tool.get("conda_command", "python"))
+                fields = [tool_id, source_type, tool["install_type"], tool["entrypoint"][0], python or "-"]
                 plan.write("\t".join(fields) + "\n")
-            runtime = {"type": tool["runtime_type"], "entrypoint": tool["entrypoint"]}
-            if python is not None:
-                runtime.update(
-                    python=python, environment=f"/opt/kali-pentest/environments/{tool_id}",
-                    packages={name: packages[name]["version"] for name in tool["runtime_packages"]},
-                )
-            if conda_packages is not None:
-                runtime.update(
-                    python=conda_packages["python"]["version"], environment=f"/opt/kali-pentest/environments/{tool_id}",
-                    miniforge=conda_lock["installer"]["version"],
-                    packages={
-                        name: {key: record[key] for key in ("version", "build", "sha256")}
-                        for name, record in conda_packages.items()
-                    },
-                )
-            file.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
-            file.write(f"entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])})\n")
-            file.write('[ -f "$entrypoint" ] && [ -x "$entrypoint" ] || exit 1\n')
+            checks.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
+            checks.write(f"entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])})\n")
+            checks.write('[ -f "$entrypoint" ] && [ -x "$entrypoint" ]\n')
             if tool["verify"]:
-                file.write(f"command -- {shlex.join(tool['verify'])}\n")
-            # The Dockerfile installs this record only after the locked package and entrypoint checks pass.
-            records.append({
-                "tool_id": tool_id,
-                "name": tool["name"],
-                "category": tool["category"],
-                "description": tool["description"],
-                "lifecycle": tool["lifecycle"],
-                "source": source,
-                "version": version,
-                "architecture": architecture,
-                "install": tool["install_type"],
-                "runtime": runtime,
-                "installation_status": "installed",
-                "verification_status": "passed" if tool["verify"] else "not_run",
-                "verification_command": tool["verify"],
-            })
-    (context / "verify-core.sh").chmod(0o644)
+                checks.write(f"command -- {shlex.join(tool['verify'])}\n")
+            record = {
+                "tool_id": tool_id, "source": source, "version": version, "entrypoint": tool["entrypoint"],
+                "verification": "passed" if tool["verify"] else "entrypoint_only",
+            }
+            for field in ("category", "description"):
+                if tool[field]:
+                    record[field] = tool[field]
+            if tool["name"] != tool_id:
+                record["name"] = tool["name"]
+            if python is not None:
+                record["runtime"] = {"type": "python-venv", "environment": f"/opt/kali-pentest/environments/{tool_id}"}
+            records.append(record)
     (context / "tools.json").write_text(json_text({
-        "schema_version": 1, "platform": PLATFORM, "target": lock["target"], "tools": records,
-        "external_runtimes": lock.get("external_runtimes") or {"legacy": {"status": "not_configured", "tools": []}},
+        "kind": "tool-inventory", "schema_version": 2, "target": "core", "platform": PLATFORM,
+        "tools": records, "external_runtimes": registry.external_runtimes,
     }), encoding="utf-8")
 
 
@@ -332,43 +359,38 @@ def run_candidate(image_id, *args, capture=False):
     )
 
 
-def build_image(image, lock, tools):
+def build_image(image, lock, registry, environment):
     matching(image, r"[A-Za-z0-9][A-Za-z0-9._/:-]*", "output image tag")
-    base_tag = lock["base_image"].split("@", 1)[0]
+    base = environment["base_image"]
+    base_tag = base.split("@", 1)[0]
     if image.removeprefix("docker.io/") == base_tag.removeprefix("docker.io/"):
         raise ValueError("Output must be tagged separately from the base image")
+    build_inputs = input_digest(registry)
     build_id = uuid.uuid4().hex
-    target = lock["target"]
     candidate = f"kali-tool-images:candidate-{build_id}"
-    with tempfile.TemporaryDirectory(prefix=f"kali-{target}-") as directory:
+    with tempfile.TemporaryDirectory(prefix="kali-core-") as directory:
         context = Path(directory)
-        prepare_context(context, lock, tools)
+        prepare_context(context, lock, registry, environment)
         docker(
             "buildx", "build", "--load", "--platform", PLATFORM, "--tag", candidate,
-            "--build-arg", f"BASE_IMAGE={lock['base_image']}", str(context),
+            "--build-arg", f"BASE_IMAGE={base}", str(context),
         )
     try:
         image_id = docker("image", "inspect", "--format", "{{.Id}}", candidate, capture=True).strip()
         matching(image_id, f"sha256:{SHA256}", "candidate image ID")
-        smoke = RUNTIME_CHECK
-        if any(tool["source_type"] == "apt" and tool["entrypoint"] == ["jq"] for tool in tools):
-            smoke += """\n[ "$(printf '{\"answer\":42}\\n' | jq -r '.answer')" = 42 ]\n"""
-        run_candidate(image_id, "-eu", "-c", smoke)
+        run_candidate(image_id, "-eu", "-c", RUNTIME_CHECK)
         run_candidate(image_id, "-ec", "ktools verify >/dev/null")
-        files = {
-            name: run_candidate(image_id, "-ec", 'cat "$1"', "export", f"/opt/kali-pentest/inventory/{name}", capture=True)
-            for name in ("tools.json", "packages.tsv")
-        }
-        destination = ROOT / "inventory" / build_id / target / PLATFORM.replace("/", "-")
+        content = run_candidate(image_id, "-ec", "ktools export --json", capture=True)
+        destination = ROOT / "inventory" / build_id / "core" / PLATFORM.replace("/", "-")
         destination.mkdir(parents=True)
-        for name, content in files.items():
-            (destination / name).write_text(content, encoding="utf-8")
+        (destination / "tools.json").write_text(content, encoding="utf-8")
         manifest = read_manifest(destination / "tools.json")
-        if manifest["target"] != target or manifest["platform"] != PLATFORM:
+        if manifest["target"] != "core" or manifest["platform"] != PLATFORM:
             raise ValueError("candidate inventory does not match its build target")
-        write_lock(destination / "build.json", {
-            "schema_version": 1, "build_id": build_id, "target": target, "platform": PLATFORM,
-            "image_id": image_id, "image": image, "lock": lock, "verification": "passed",
+        write_json(destination / "build.json", {
+            "kind": "build-record", "schema_version": 2, "image": image, "image_id": image_id,
+            "environment_lock_sha256": lock_digest(environment), "tool_lock_sha256": lock_digest(lock),
+            "build_inputs_sha256": build_inputs, "verification": "passed",
         })
         docker("image", "tag", image_id, image)
         print(f"{image} ({image_id})\nInventory: {destination.relative_to(ROOT)}")
@@ -380,22 +402,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "lock", "approve-lock", "build"))
     parser.add_argument("--target", default="core")
+    parser.add_argument("--scope", choices=("tools", "environment"), default="tools")
+    parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--image")
-    parser.add_argument("--refresh-conda", action="store_true")
     args = parser.parse_args()
     try:
-        image, tools, external = load_registry(target=args.target)
-        approved, candidate = lock_paths(args.target)
+        registry = load_registry(target=args.target)
+        approved = ENVIRONMENT_LOCK if args.scope == "environment" else LOCK
+        candidate = approved.with_suffix(".candidate.json")
         if args.action == "check":
-            print(f"{args.target} ({PLATFORM}): {', '.join(tool['tool_id'] for tool in tools) or 'no tools selected'}")
+            validated_environment(ENVIRONMENT_LOCK, registry)
+            validated_lock(LOCK, registry.tools)
+            print(f"core ({PLATFORM}): {', '.join(tool['tool_id'] for tool in registry.tools) or 'no tools selected'}")
         elif args.action == "lock":
-            generate_lock(image, tools, args.target, external_runtimes=external, refresh_conda=args.refresh_conda)
+            generate_lock(registry, approved, candidate, refresh=args.refresh)
         elif args.action == "approve-lock":
-            write_lock(approved, validated_lock(candidate, image, tools, args.target, external_runtimes=external))
+            lock = (validated_environment(candidate, registry) if args.scope == "environment"
+                    else validated_lock(candidate, registry.tools))
+            write_json(approved, lock)
             print(f"Approved lock saved to {approved.relative_to(ROOT)}")
         else:
-            output = args.image or "kali-tool-images:core-0.6.0"
-            build_image(output, validated_lock(approved, image, tools, args.target, external_runtimes=external), tools)
+            output = args.image or "kali-tool-images:core-0.7.0"
+            environment = validated_environment(ENVIRONMENT_LOCK, registry)
+            build_image(output, validated_lock(LOCK, registry.tools), registry, environment)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")
 

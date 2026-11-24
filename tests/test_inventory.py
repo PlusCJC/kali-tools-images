@@ -37,7 +37,7 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("| core | linux/amd64 | jq | jq | data | 2.0 |", text)
         self.assertNotIn("| legacy |", text)
         self.assertNotIn("| 1.0 |", text)
-        self.assertIn("| unknown |", text)
+        self.assertIn("| 2.0 | passed |", text)
 
     def test_recheck_reports_changed_apt_without_overwriting_build_status(self):
         tool = manifest("core", "1.0")["tools"][0]
@@ -46,8 +46,7 @@ class InventoryTests(unittest.TestCase):
             patch.object(inventory.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "2.0\tinstalled")),
         ):
             result = inventory.verify_tool(tool)
-        self.assertEqual(result["recheck_status"], "failed")
-        self.assertEqual(result["build_verification_status"], "passed")
+        self.assertEqual(result["status"], "failed")
         self.assertEqual(tool["verification_status"], "passed")
 
     def test_cli_queries_existing_manifest(self):

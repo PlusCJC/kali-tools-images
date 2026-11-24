@@ -1,41 +1,14 @@
-schema_version: 2
-base:
-  image: docker.io/kalilinux/kali-rolling:latest
-targets:
-  core:
-    platforms: [linux/amd64]
-    lifecycles: [active]
-conda:
-  installer:
+schema_version: 3
+environment:
+  platform: linux/amd64
+  image: docker.io/kalilinux/kali-last-release:latest
+  conda:
     version: 26.9.4-2
-    platform: linux/amd64
     url: https://github.com/conda-forge/miniforge/releases/download/26.9.4-2/Miniforge3-26.9.4-2-Linux-x86_64.sh
     sha256: bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf
 tools:
-  - id: jq
-    category: data
+  - id: nmap
+    category: network
     source: {type: apt}
-    runtime: {entrypoint: [jq]}
-    verify: {type: command, command: [jq, --version]}
-  - id: python311
-    category: runtime
-    source: {type: conda, package: python}
-    runtime:
-      type: conda
-      python: "3.11"
-      channels: [https://conda.anaconda.org/conda-forge]
-      entrypoint: [python311]
-    verify:
-      type: command
-      command: [python311, -c, "import sys; assert sys.version_info[:2] == (3, 11); assert sys.prefix == '/opt/kali-pentest/environments/python311'"]
-  - id: python312
-    category: runtime
-    source: {type: conda, package: python}
-    runtime:
-      type: conda
-      python: "3.12"
-      channels: [https://conda.anaconda.org/conda-forge]
-      entrypoint: [python312]
-    verify:
-      type: command
-      command: [python312, -c, "import sys; assert sys.version_info[:2] == (3, 12); assert sys.prefix == '/opt/kali-pentest/environments/python312'"]
+    runtime: {entrypoint: [nmap]}
+    verify: {type: command, command: [nmap, --version]}

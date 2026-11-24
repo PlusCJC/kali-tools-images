@@ -25,7 +25,7 @@ def read_manifest(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
-        or data.get("schema_version") != 1
+        or (data.get("schema_version") != 1 and (data.get("schema_version"), data.get("kind")) != (2, "tool-inventory"))
         or not all(isinstance(data.get(key), str) and data[key] for key in ("platform", "target"))
         or not isinstance(data.get("tools"), list)
     ):
@@ -39,21 +39,25 @@ def read_manifest(path):
 
 
 def verify_tool(tool):
-    runtime = tool["runtime"]
-    entrypoint = shutil.which(runtime["entrypoint"][0])
+    runtime = tool.get("runtime", {})
+    runtime_type = runtime.get("type")
+    entrypoint = shutil.which((tool.get("entrypoint") or runtime["entrypoint"])[0])
     errors = []
     if not entrypoint or not Path(entrypoint).is_file():
         errors.append("entrypoint missing or not executable")
-    if runtime["type"] == "python-venv":
+    if runtime_type == "python-venv":
         environment = Path(runtime["environment"])
         interpreter = environment / "bin/python"
         if not (environment / "pyvenv.cfg").is_file() or not os.access(interpreter, os.X_OK):
             errors.append("Python virtual environment missing or incomplete")
 
     source = tool["source"]
-    expected = dict(runtime.get("packages", {})) if runtime["type"] != "conda" else {}
+    expected = dict(runtime.get("packages", {})) if runtime_type != "conda" else {}
     if source["type"] == "apt":
-        expected[f"{source['package']}:{tool['architecture']}"] = tool["version"]
+        package = source["package"]
+        if "architecture" in tool:
+            package = f"{package}:{tool['architecture']}"
+        expected[package] = tool["version"]
     for package, version in sorted(expected.items()):
         result = subprocess.run(
             ["dpkg-query", "-W", "-f=${Version}\t${db:Status-Status}", "--", package],
@@ -61,7 +65,7 @@ def verify_tool(tool):
         )
         if result.returncode or result.stdout != f"{version}\tinstalled":
             errors.append(f"package {package} version or installation status differs")
-    if runtime["type"] == "conda":
+    if runtime_type == "conda":
         environment = Path(runtime["environment"])
         if not os.access(environment / "bin/python", os.X_OK):
             errors.append("Conda environment interpreter is missing")
@@ -76,12 +80,10 @@ def verify_tool(tool):
         for name, expected_build in locked.items():
             if actual.get(name) != expected_build:
                 errors.append(f"Conda package {name} version or build differs from the lock")
-    return {
-        "tool_id": tool["tool_id"],
-        "build_verification_status": tool["verification_status"],
-        "recheck_status": "failed" if errors else "passed",
-        "errors": errors,
-    }
+    result = {"tool_id": tool["tool_id"], "status": "failed" if errors else "passed"}
+    if errors:
+        result["errors"] = errors
+    return result
 
 
 def select_inventories(root):
@@ -108,16 +110,15 @@ def markdown_cell(value):
 def render_docs(inventories):
     lines = [
         "# 工具资产总览", "",
-        "部署状态需要宿主侧观测。", "",
-        "| 目标 | 平台 | 工具 ID | 名称 | 分类 | 版本 | 运行方式 | 安装 | 构建期验证 | 部署 |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| 目标 | 平台 | 工具 ID | 名称 | 分类 | 版本 | 构建期检查 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for manifest in inventories:
         for tool in sorted(manifest["tools"], key=lambda row: row["tool_id"]):
             cells = [
                 manifest["target"], manifest["platform"], tool["tool_id"], tool.get("name") or tool["tool_id"],
-                tool.get("category") or "—", tool["version"], tool["runtime"]["type"],
-                tool["installation_status"], tool["verification_status"], "unknown",
+                tool.get("category") or "—", tool["version"],
+                tool.get("verification", tool.get("verification_status", "not_run")),
             ]
             lines.append("| " + " | ".join(map(markdown_cell, cells)) + " |")
     return "\n".join(lines) + "\n"
@@ -173,10 +174,10 @@ def main():
         elif args.command == "verify":
             checks = [verify_tool(tool) for tool in tools]
             print_json({
-                "schema_version": 1, "target": manifest["target"],
+                "kind": "tool-check", "schema_version": 2, "target": manifest["target"],
                 "platform": manifest["platform"], "checks": checks,
             })
-            return int(any(check["recheck_status"] == "failed" for check in checks))
+            return int(any(check["status"] == "failed" for check in checks))
         else:
             if args.command == "search":
                 term = args.term.casefold()

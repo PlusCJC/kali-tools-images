@@ -29,11 +29,11 @@ def git(*args, capture=True):
     ).stdout
 
 
-def resolve_git(tool, previous):
+def resolve_git(tool, previous, *, refresh=True):
     ref = tool["version_ref"]
     if tool["tracking"] == "commit":
         return ref
-    if tool["update_policy"] != "review" and previous is not None:
+    if previous is not None and (not refresh or tool["update_policy"] != "review"):
         validate_source(tool, previous)
         return previous["commit"]
 
@@ -98,7 +98,7 @@ def validate_source(tool, source):
         raise ValueError(f"{tool['tool_id']}: Release digest differs from source.sha256")
 
 
-def resolve_sources(tools, previous):
+def resolve_sources(tools, previous, *, refresh=True):
     records = {}
     for tool in tools:
         tool_id = tool["tool_id"]
@@ -110,7 +110,7 @@ def resolve_sources(tools, previous):
             existing = previous.get(tool_id)
             if existing and any(existing.get(key) != value for key, value in record.items()):
                 existing = None
-            record["commit"] = resolve_git(tool, existing)
+            record["commit"] = resolve_git(tool, existing, refresh=refresh)
         else:
             record["sha256"] = tool["expected_sha256"]
             with tempfile.TemporaryDirectory(prefix="lock-release-") as directory:

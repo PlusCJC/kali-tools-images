@@ -1,6 +1,6 @@
+import io
 import json
 from contextlib import redirect_stderr
-import io
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,73 +18,85 @@ class CoreTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name)
         self.config = yaml.safe_load(registry.CONFIG.read_text(encoding="utf-8"))
-        self.config["tools"] = self.config["tools"][:1]
-        self.image, self.tools, self.external = self.registry_from(self.config)
+        self.config["environment"].pop("conda", None)
+        self.config["tools"] = [{
+            "id": "nmap", "source": {"type": "apt"},
+            "runtime": {"entrypoint": ["nmap"]},
+            "verify": {"type": "command", "command": ["nmap", "--version"]},
+        }]
+        self.registry = self.registry_from_config()
+        self.environment = {
+            "kind": "environment-lock", "schema_version": 1, "platform": registry.PLATFORM,
+            "base_image": f"{self.registry.image}@sha256:{'b' * 64}",
+        }
         self.package = {
-            "architecture": "amd64",
-            "version": "1:1.8.0-1",
-            "sha256": "a" * 64,
-            "artifact_url": "https://example.org/pool/jq.deb",
+            "type": "apt", "package": "nmap", "architecture": "amd64",
+            "version": "1:7.99-1", "sha256": "a" * 64,
+        }
+        self.lock = {
+            "kind": "tool-lock", "schema_version": 2, "platform": registry.PLATFORM,
+            "tools": {"nmap": self.package},
         }
 
-    def registry_from(self, config):
+    def registry_from_config(self):
         path = self.path / "tools.yaml"
-        path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        path.write_text(yaml.safe_dump(self.config), encoding="utf-8")
         return registry.load_registry(path)
 
-    def lock(self):
-        return {
-            "schema_version": 1,
-            "target": "core",
-            "platform": "linux/amd64",
-            "base_image": f"{self.image}@sha256:{'b' * 64}",
-            "inputs_sha256": registry.input_digest(self.image, self.tools),
-            "packages": {"jq": self.package, "python3": self.package},
-            "external_runtimes": self.external,
-        }
-
-    def test_explicit_defaults_and_display_name_preserve_input_digest(self):
+    def test_display_and_verification_changes_reuse_tool_and_environment_locks(self):
         tool = self.config["tools"][0]
-        tool["name"] = "jq JSON processor"
-        tool["source"]["package"] = "jq"
-        tool["runtime"]["type"] = "native"
-        tool["install"] = {"type": "standard"}
-        tool["update"] = {"policy": "review"}
-        image, tools, _ = self.registry_from(self.config)
-        self.assertEqual(tools[0]["name"], "jq JSON processor")
-        self.assertEqual(registry.input_digest(image, tools), registry.input_digest(self.image, self.tools))
+        tool["name"] = "Nmap"
+        tool["source"]["package"] = "nmap"
+        tool["verify"]["command"] = ["nmap", "-h"]
+        updated = self.registry_from_config()
+        self.assertEqual(updated.tools[0]["name"], "Nmap")
+        lock_path, env_path = self.path / "tools.lock.json", self.path / "environment.lock.json"
+        build.write_json(lock_path, self.lock)
+        build.write_json(env_path, self.environment)
+        self.assertEqual(build.validated_lock(lock_path, updated.tools), self.lock)
+        self.assertEqual(build.validated_environment(env_path, updated), self.environment)
 
     def test_disabled_tool_is_excluded(self):
         self.config["tools"][0]["enabled"] = False
-        _, tools, _ = self.registry_from(self.config)
-        self.assertEqual(tools, [])
+        self.assertEqual(self.registry_from_config().tools, [])
 
     def test_rejects_additional_target(self):
-        self.config["targets"]["legacy"] = self.config["targets"]["core"]
-        with self.assertRaisesRegex(ValueError, "targets: expected a mapping with fields core"):
-            self.registry_from(self.config)
+        with self.assertRaisesRegex(ValueError, "only build target"):
+            registry.load_registry(target="legacy")
 
     def test_parses_only_the_index_record_matching_the_artifact(self):
         output = (
-            "@package jq\n"
-            "Package: jq\nVersion: 1:1.8.0-1\nArchitecture: amd64\n"
+            "@package nmap\n"
+            "Package: nmap\nVersion: 1:7.99-1\nArchitecture: amd64\n"
             f"SHA256: {self.package['sha256']}\n\n"
-            f"'{self.package['artifact_url']}' jq.deb 400 SHA256:{self.package['sha256']}\n"
+            f"'https://example.org/pool/nmap.deb' nmap.deb 400 SHA256:{self.package['sha256']}\n"
         )
-        self.assertEqual(build.parse_apt_metadata(output, {"jq": ""}), {"jq": self.package})
+        self.assertEqual(build.parse_apt_metadata(output, {"nmap": ""}), {"nmap": self.package})
         with self.assertRaisesRegex(ValueError, "architecture or version"):
-            build.parse_apt_metadata(output, {"jq": "1.7.0-1"})
+            build.parse_apt_metadata(output, {"nmap": "7.98-1"})
 
-    def test_build_rejects_stale_lock_before_docker(self):
-        path = self.path / "tools.lock.json"
-        build.write_lock(path, self.lock())
-        self.assertEqual(build.validated_lock(path, self.image, self.tools, external_runtimes=self.external), self.lock())
+    def test_tool_locks_reuse_versions_until_explicit_refresh(self):
+        self.assertEqual(build.apt_specs(self.registry.tools, self.lock["tools"]), {"nmap": "1:7.99-1"})
+        self.assertEqual(build.apt_specs(self.registry.tools, self.lock["tools"], refresh=True), {"nmap": ""})
 
-        self.config["tools"][0]["verify"]["command"] = ["jq", "--help"]
-        image, tools, external = self.registry_from(self.config)
+    def test_new_environment_identifies_unavailable_tool_without_changing_tool_lock(self):
+        stderr = io.StringIO()
+        with patch.object(build, "lookup_apt", return_value={}) as lookup, redirect_stderr(stderr):
+            build.check_environment_tools(self.environment, self.lock["tools"])
+        lookup.assert_called_once_with(self.environment["base_image"], {"nmap": "1:7.99-1"}, allow_missing=True)
+        self.assertIn("nmap: nmap=1:7.99-1 is unavailable", stderr.getvalue())
+        self.assertEqual(self.lock["tools"]["nmap"], self.package)
+
+    def test_build_rejects_mismatched_tool_before_docker(self):
+        lock_path, env_path = self.path / "tools.lock.json", self.path / "environment.lock.json"
+        build.write_json(lock_path, self.lock)
+        build.write_json(env_path, self.environment)
+        self.config["tools"][0]["source"]["package"] = "different-package"
+        changed = self.registry_from_config()
         with (
-            patch.object(build, "LOCK", path),
-            patch.object(build, "load_registry", return_value=(image, tools, external)),
+            patch.object(build, "LOCK", lock_path),
+            patch.object(build, "ENVIRONMENT_LOCK", env_path),
+            patch.object(build, "load_registry", return_value=changed),
             patch.object(build, "docker") as docker,
             patch("sys.argv", ["build", "build"]),
             redirect_stderr(io.StringIO()) as stderr,
@@ -92,18 +104,18 @@ class CoreTests(unittest.TestCase):
         ):
             build.main()
         self.assertEqual(error.exception.code, 1)
-        self.assertIn("build inputs changed", stderr.getvalue())
+        self.assertIn("locked APT package differs", stderr.getvalue())
         docker.assert_not_called()
 
-    def test_build_context_and_generated_shell(self):
-        self.tools[0]["verify"] = ["jq", "-n", '"line; text $HOME"']
-        build.prepare_context(self.path, self.lock(), self.tools)
+    def test_build_context_separates_runtime_packages_and_tools(self):
+        self.registry.tools[0]["verify"] = ["nmap", "--version", 'literal text; $HOME']
+        build.prepare_context(self.path, self.lock, self.registry, self.environment)
         planned = (self.path / "packages.lock.tsv").read_text(encoding="utf-8")
-        self.assertEqual(planned, "".join(
-            f"{name}\tamd64\t1:1.8.0-1\t{'a' * 64}\n" for name in ("jq", "python3")
-        ))
-        inventory = json.loads((self.path / "tools.json").read_text(encoding="utf-8"))
-        self.assertEqual(inventory["tools"][0]["version"], self.package["version"])
+        self.assertEqual(planned, f"nmap\tamd64\t1:7.99-1\t{'a' * 64}\n")
+        self.assertEqual((self.path / "runtime-packages").read_text(), "python3\n")
+        result = json.loads((self.path / "tools.json").read_text())
+        self.assertEqual(result["kind"], "tool-inventory")
+        self.assertEqual(result["tools"][0]["version"], self.package["version"])
         subprocess.run(["sh", "-n", str(self.path / "verify-core.sh")], check=True)
         subprocess.run(["sh", "-n", str(self.path / "install-core.sh")], check=True)
 
@@ -116,10 +128,10 @@ class CoreTests(unittest.TestCase):
             ) as smoke,
             self.assertRaises(subprocess.CalledProcessError),
         ):
-            build.build_image("test-core:0.1.0", self.lock(), self.tools)
+            build.build_image("test-core:0.7.0", self.lock, self.registry, self.environment)
         self.assertEqual(smoke.call_args.args[0], image_id)
-        calls = [invocation.args[:2] for invocation in docker.call_args_list]
-        self.assertEqual(calls, [("buildx", "build"), ("image", "inspect"), ("image", "rm")])
+        self.assertEqual([call.args[:2] for call in docker.call_args_list],
+                         [("buildx", "build"), ("image", "inspect"), ("image", "rm")])
 
 
 if __name__ == "__main__":

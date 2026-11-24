@@ -1,10 +1,11 @@
 PYTHON ?= python3
 TARGET ?= core
-VERSION ?= 0.6.0
+SCOPE ?= tools
+VERSION ?= 0.7.0
 IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
 BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases
-export TARGET IMAGE VERSION BUILD_VERSION RELEASE_ROOT
+export TARGET SCOPE IMAGE VERSION BUILD_VERSION RELEASE_ROOT
 
 .PHONY: check lock approve-lock build run inventory test docs check-update release replay rollback
 
@@ -12,10 +13,10 @@ check:
 	$(PYTHON) -m manager.build check --target "$$TARGET"
 
 lock:
-	$(PYTHON) -m manager.build lock --target "$$TARGET"
+	$(PYTHON) -m manager.build lock --target "$$TARGET" --scope "$$SCOPE"
 
 approve-lock:
-	$(PYTHON) -m manager.build approve-lock --target "$$TARGET"
+	$(PYTHON) -m manager.build approve-lock --target "$$TARGET" --scope "$$SCOPE"
 
 build:
 	$(PYTHON) -m manager.build build --target "$$TARGET" --image "$$IMAGE"
@@ -33,7 +34,7 @@ docs:
 	$(PYTHON) -m manager.inventory docs
 
 check-update:
-	$(PYTHON) -m manager.build lock --target "$$TARGET" --refresh-conda
+	$(PYTHON) -m manager.build lock --target "$$TARGET" --refresh
 
 release:
 	$(PYTHON) -m manager.release publish --version "$$VERSION" --build-version "$$BUILD_VERSION" --root "$$RELEASE_ROOT"

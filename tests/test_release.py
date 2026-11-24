@@ -45,7 +45,7 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for version in ("0.4.0", "0.5.0"):
-                build.write_lock(root / version / "release.json", {"version": version})
+                build.write_json(root / version / "release.json", {"version": version})
             before = release.stable_token(root)
             release.activate(root, "0.4.0", before)
             release.activate(root, "0.4.0", before)
@@ -56,7 +56,7 @@ class ReleaseTests(unittest.TestCase):
     def test_republishing_active_core_release_is_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            build.write_lock(root / "0.6.0/release.json", {
+            build.write_json(root / "0.6.0/release.json", {
                 "version": "0.6.0", "targets": [{"image": "kali-tool-images:core-0.6.0"}],
             })
             release.activate(root, "0.6.0", None)
@@ -72,7 +72,7 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             before = {"version": "0.5.0"}
-            build.write_lock(root / "stable.json", before)
+            build.write_json(root / "stable.json", before)
             targets = []
             for name in ("core", "legacy"):
                 archive = root / "0.4.0" / name / "image.tar"
@@ -82,7 +82,7 @@ class ReleaseTests(unittest.TestCase):
                     "target": name, "platform": "linux/amd64", "image_id": image, "manifest_digest": manifest,
                     "archive_sha256": release.file_sha256(archive), "evidence": {},
                 })
-            build.write_lock(root / "0.4.0/release.json", {
+            build.write_json(root / "0.4.0/release.json", {
                 "schema_version": 1, "version": "0.4.0", "targets": targets,
             })
             archive.write_bytes(b"corrupt")

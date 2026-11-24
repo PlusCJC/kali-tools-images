@@ -88,14 +88,15 @@ class SourceTests(unittest.TestCase):
             "runtime": {"entrypoint": ["fixture-release"]},
         }, "fixture-release", "active", "tool")
         record = {"type": "release", "url": self.url, "ref": "v1", "tracking": "release", "sha256": self.digest}
+        configured = registry.Registry("example.org/kali", [tool], {}, None)
         with patch.object(sources, "stage_source") as stage:
             build.prepare_context(self.root, {
-                "target": "core", "packages": {}, "sources": {"fixture-release": record},
-            }, [tool])
+                "tools": {"fixture-release": record},
+            }, configured, {})
         stage.assert_called_once_with(record, self.root / "sources/fixture-release")
         documents = json.loads((self.root / "tools.json").read_text())
         self.assertEqual(documents["tools"][0]["version"], "v1")
-        self.assertEqual(documents["tools"][0]["source"]["sha256"], self.digest)
+        self.assertEqual(documents["tools"][0]["source"], {"type": "release"})
         self.assertEqual((self.root / "sources/plan.tsv").read_text(),
                          "fixture-release\trelease\tstandard\tfixture-release\t-\n")
 

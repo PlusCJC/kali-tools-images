@@ -2,12 +2,9 @@
 set -eu
 
 plan=$1
+runtime=$2
 tab=$(printf '\t')
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
-
-if [ ! -s "$plan" ]; then
-    exit 0
-fi
 
 apt-get -o APT::Update::Error-Mode=any update
 downloads=$(mktemp -d)
@@ -31,6 +28,9 @@ while IFS="$tab" read -r package arch version digest; do
     done
 done < "$plan"
 
+while IFS= read -r package; do
+    set -- "$@" "$package"
+done < "$runtime"
 apt-get install -y --no-install-recommends --no-remove --reinstall "$@"
 
 while IFS="$tab" read -r package arch version digest; do
