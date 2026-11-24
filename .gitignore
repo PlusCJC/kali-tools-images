@@ -1,0 +1,24 @@
+# 本地环境配置
+.env
+.env.*
+!.env.example
+!.env.sample
+/.venv/
+
+# Python 缓存和本地测试输出
+__pycache__/
+*.py[cod]
+/.pytest_cache/
+/.coverage
+
+# 本地构建缓存、临时文件和候选镜像清单
+/.cache/
+/.tmp/
+/inventory/
+
+# 本地发布镜像归档
+/releases/**/*.tar
+/releases/**/*.tar.gz
+/releases/**/*.tgz
+/releases/**/*.tar.xz
+/releases/**/*.tar.zst
