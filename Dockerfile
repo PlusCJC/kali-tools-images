@@ -30,6 +30,7 @@ RUN --network=none --mount=type=bind,source=verify-core.sh,target=/tmp/verify-co
 
 USER root
 COPY --chmod=0444 tools.json /opt/kali-pentest/inventory/tools.json
+COPY --chmod=0555 ktools /usr/local/bin/ktools
 RUN --network=none set -e; \
     dpkg-query -W -f='${Package}\t${Architecture}\t${Version}\t${db:Status-Status}\n' > /tmp/packages.raw; \
     awk -F '\t' '$4 == "installed" {print $1 "\t" $2 "\t" $3}' /tmp/packages.raw > /tmp/packages.tsv; \

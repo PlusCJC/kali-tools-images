@@ -38,7 +38,7 @@ class CoreTests(unittest.TestCase):
             "platform": "linux/amd64",
             "base_image": f"{self.image}@sha256:{'b' * 64}",
             "inputs_sha256": registry.input_digest(self.image, self.tools),
-            "packages": {"jq": self.package},
+            "packages": {"jq": self.package, "python3": self.package},
         }
 
     def test_explicit_defaults_and_display_name_preserve_input_digest(self):
@@ -97,7 +97,9 @@ class CoreTests(unittest.TestCase):
         self.tools[0]["verify"] = ["jq", "-n", '"line; text $HOME"']
         build.prepare_context(self.path, self.lock(), self.tools)
         planned = (self.path / "packages.lock.tsv").read_text(encoding="utf-8")
-        self.assertEqual(planned, f"jq\tamd64\t1:1.8.0-1\t{'a' * 64}\n")
+        self.assertEqual(planned, "".join(
+            f"{name}\tamd64\t1:1.8.0-1\t{'a' * 64}\n" for name in ("jq", "python3")
+        ))
         inventory = json.loads((self.path / "tools.json").read_text(encoding="utf-8"))
         self.assertEqual(inventory["tools"][0]["version"], self.package["version"])
         subprocess.run(["sh", "-n", str(self.path / "verify-core.sh")], check=True)

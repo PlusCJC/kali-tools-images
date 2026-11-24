@@ -1,0 +1,60 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from manager import inventory
+
+
+def manifest(target, version):
+    return {
+        "schema_version": 1, "platform": "linux/amd64", "target": target,
+        "tools": [{
+            "tool_id": "jq", "name": "jq", "category": "data", "version": version,
+            "runtime": {"type": "native", "entrypoint": ["jq"]},
+            "source": {"type": "apt", "package": "jq"},
+            "architecture": "amd64", "installation_status": "installed",
+            "verification_status": "passed",
+        }],
+    }
+
+
+class InventoryTests(unittest.TestCase):
+    def test_docs_use_newest_inventory_per_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cases = [("first", "core", "1.0", 1), ("latest", "core", "2.0", 2), ("other", "legacy", "1.1", 1)]
+            for build, target, version, timestamp in cases:
+                path = root / build / target / "linux-amd64" / "tools.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(manifest(target, version)))
+                os.utime(path, (timestamp, timestamp))
+            text = inventory.render_docs(inventory.select_inventories(root))
+        self.assertIn("| core | linux/amd64 | jq | jq | data | 2.0 |", text)
+        self.assertIn("| legacy | linux/amd64 | jq | jq | data | 1.1 |", text)
+        self.assertNotIn("| 1.0 |", text)
+        self.assertIn("| unknown |", text)
+
+    def test_recheck_reports_changed_apt_without_overwriting_build_status(self):
+        tool = manifest("core", "1.0")["tools"][0]
+        with (
+            patch.object(inventory.shutil, "which", return_value=__file__),
+            patch.object(inventory.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "2.0\tinstalled")),
+        ):
+            result = inventory.verify_tool(tool)
+        self.assertEqual(result["recheck_status"], "failed")
+        self.assertEqual(result["build_verification_status"], "passed")
+        self.assertEqual(tool["verification_status"], "passed")
+
+    def test_cli_queries_existing_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tools.json"
+            expected = manifest("legacy", "1.2")
+            path.write_text(json.dumps(expected))
+            command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
+            self.assertEqual(subprocess.check_output([*command, "version", "jq"], text=True), "1.2\n")
+            self.assertEqual(json.loads(subprocess.check_output([*command, "export", "--json"], text=True)), expected)

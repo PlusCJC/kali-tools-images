@@ -14,7 +14,7 @@ CONFIG = ROOT / "config/tools.yaml"
 PLATFORM = "linux/amd64"
 BUILD_FILES = (
     "Dockerfile", "docker/install-core.sh", "docker/install-recipes.sh",
-    "manager/registry.py", "manager/build.py", "manager/sources.py",
+    "manager/registry.py", "manager/build.py", "manager/sources.py", "manager/inventory.py",
 )
 IMAGE_REF = r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:@sha256:[0-9a-f]{64})?"
 VERSION = r"[0-9][a-zA-Z0-9.+:~\-]*"
@@ -97,6 +97,7 @@ def normalize_tool(tool, tool_id, lifecycle, location, *, target_kind="standard"
         "tool_id": tool_id,
         "name": tool.get("name", tool_id),
         "category": tool.get("category"),
+        "description": tool.get("description"),
         "lifecycle": lifecycle,
         "version_ref": pin,
         "update_policy": policy,
@@ -222,7 +223,7 @@ def input_digest(image, tools, target="core"):
         "target": target,
         "platform": PLATFORM,
         "tools": [
-            {key: value for key, value in tool.items() if key not in {"name", "category", "lifecycle"}}
+            {key: value for key, value in tool.items() if key not in {"name", "category", "description", "lifecycle"}}
             for tool in tools
         ],
         "files": {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in files},

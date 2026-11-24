@@ -1,6 +1,6 @@
 {
   "base_image": "docker.io/kalilinux/kali-rolling:latest@sha256:55f4755c54407ec7104d2287e869b3420d788a680ab5d1da70fa798a54c46d02",
-  "inputs_sha256": "586e7993c3916c5973de7c1c79ece63b969809bbd84f55779624d2b2bcc6d06f",
+  "inputs_sha256": "8bdea21af47eef2baa7be56dd23213d201984f51b2ca4e4218b7718ccf8ba2a9",
   "packages": {
     "jq": {
       "architecture": "amd64",

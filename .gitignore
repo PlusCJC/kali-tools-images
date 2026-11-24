@@ -15,6 +15,7 @@ __pycache__/
 /.cache/
 /.tmp/
 /inventory/
+/docs/TOOLS.md
 /locks/*.candidate.json
 
 # 本地发布镜像归档

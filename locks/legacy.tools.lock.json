@@ -1,12 +1,18 @@
 {
-  "base_image": "docker.io/library/debian:bookworm-slim@sha256:c67e92c8099ba22853ab4cfda7cfb494d253d6012ca82dee98ba8976772af018",
-  "inputs_sha256": "0f0f7c79c52ddb3ba8be41f02a2ab5cbdcd4a14bc9fe003cecfb9bf9b8c286ba",
+  "base_image": "docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f",
+  "inputs_sha256": "fbbab2158fb2ac3aef6b1d5a270b16f845cfa57feb68646d62f8896a92a71d02",
   "packages": {
     "jq": {
       "architecture": "amd64",
       "artifact_url": "http://deb.debian.org/debian-security/pool/updates/main/j/jq/jq_1.6-2.1%2bdeb12u3_amd64.deb",
       "sha256": "c25f3fda201207ed98b1d63686f2d81b9dfeb99f1ab2d1d35fb3f7b6a1c107dc",
       "version": "1.6-2.1+deb12u3"
+    },
+    "python3": {
+      "architecture": "amd64",
+      "artifact_url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.11.2-1%2bb1_amd64.deb",
+      "sha256": "33f6dafbd1a6902d9063172ec7dbd4b2225e12009e0d7ec5c933a72c2f5f3b74",
+      "version": "3.11.2-1+b1"
     }
   },
   "platform": "linux/amd64",

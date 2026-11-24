@@ -1,12 +1,18 @@
 {
   "base_image": "docker.io/kalilinux/kali-rolling:latest@sha256:55f4755c54407ec7104d2287e869b3420d788a680ab5d1da70fa798a54c46d02",
-  "inputs_sha256": "92d10fa417f4e52335f7650164626b612c50364a19d7db4683236ef2860a712d",
+  "inputs_sha256": "1a91ff9570c109fe719da0ed80df905d7b8168f40759129568124d9fd56caf96",
   "packages": {
     "jq": {
       "architecture": "amd64",
       "artifact_url": "http://http.kali.org/kali/pool/main/j/jq/jq_1.8.2-1_amd64.deb",
       "sha256": "b973a5d304f666845e8ccefab492e3850d4bc2e7aa2a1e7450862095125f2cc0",
       "version": "1.8.2-1"
+    },
+    "python3": {
+      "architecture": "amd64",
+      "artifact_url": "http://http.kali.org/kali/pool/main/p/python3-defaults/python3_3.14.7-3_amd64.deb",
+      "sha256": "7a4b84ade717f6038ba089baff035f4353dc5a0375f65f98ee67a25ff72fa7b9",
+      "version": "3.14.7-3"
     }
   },
   "platform": "linux/amd64",

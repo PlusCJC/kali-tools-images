@@ -15,6 +15,7 @@ import uuid
 import yaml
 
 from . import sources
+from .inventory import read_manifest
 from .registry import PLATFORM, ROOT, SHA256, VERSION, input_digest, load_registry, matching
 
 
@@ -110,7 +111,7 @@ def apt_specs(tools, previous):
 
 
 def runtime_packages(tools):
-    return {package for tool in tools for package in tool.get("runtime_packages", [])}
+    return {"python3"} | {package for tool in tools for package in tool.get("runtime_packages", [])}
 
 
 def lock_paths(target):
@@ -228,6 +229,7 @@ def prepare_context(context, lock, tools):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
     shutil.copyfile(ROOT / "docker/install-core.sh", context / "install-core.sh")
     shutil.copyfile(ROOT / "docker/install-recipes.sh", context / "install-recipes.sh")
+    shutil.copyfile(ROOT / "manager/inventory.py", context / "ktools")
     bundle = context / "sources"
     bundle.mkdir()
     packages = lock["packages"]
@@ -278,6 +280,7 @@ def prepare_context(context, lock, tools):
                 "tool_id": tool_id,
                 "name": tool["name"],
                 "category": tool["category"],
+                "description": tool["description"],
                 "lifecycle": tool["lifecycle"],
                 "source": source,
                 "version": version,
@@ -324,6 +327,7 @@ def build_image(image, lock, tools):
         if any(tool["source_type"] == "apt" and tool["entrypoint"] == ["jq"] for tool in tools):
             smoke += """\n[ "$(printf '{\"answer\":42}\\n' | jq -r '.answer')" = 42 ]\n"""
         run_candidate(image_id, "-eu", "-c", smoke)
+        run_candidate(image_id, "-ec", "ktools verify >/dev/null")
         files = {
             name: run_candidate(image_id, "-ec", 'cat "$1"', "export", f"/opt/kali-pentest/inventory/{name}", capture=True)
             for name in ("tools.json", "packages.tsv")
@@ -332,6 +336,13 @@ def build_image(image, lock, tools):
         destination.mkdir(parents=True)
         for name, content in files.items():
             (destination / name).write_text(content, encoding="utf-8")
+        manifest = read_manifest(destination / "tools.json")
+        if manifest["target"] != target or manifest["platform"] != PLATFORM:
+            raise ValueError("candidate inventory does not match its build target")
+        write_lock(destination / "build.json", {
+            "schema_version": 1, "build_id": build_id, "target": target, "platform": PLATFORM,
+            "image_id": image_id, "image": image, "lock": lock, "verification": "passed",
+        })
         docker("image", "tag", image_id, image)
         print(f"{image} ({image_id})\nInventory: {destination.relative_to(ROOT)}")
     finally:
@@ -355,7 +366,7 @@ def main():
             write_lock(approved, validated_lock(candidate, image, tools, args.target))
             print(f"Approved lock saved to {approved.relative_to(ROOT)}")
         else:
-            output = args.image or f"kali-tool-images:{args.target}-0.3.0"
+            output = args.image or f"kali-tool-images:{args.target}-0.4.0"
             build_image(output, validated_lock(approved, image, tools, args.target), tools)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")

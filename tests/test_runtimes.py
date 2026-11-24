@@ -38,7 +38,7 @@ class RuntimeTests(unittest.TestCase):
             "schema_version": 1, "target": "legacy", "platform": registry.PLATFORM,
             "base_image": f"{image}@sha256:{'c' * 64}",
             "inputs_sha256": registry.input_digest(image, tools, "legacy"),
-            "packages": {"jq": self.package("jq")}, "sources": {},
+            "packages": {name: self.package(name) for name in ("jq", "python3")}, "sources": {},
         }
         path = self.path / "legacy.tools.lock.json"
         build.write_lock(path, lock)
