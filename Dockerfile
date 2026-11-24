@@ -29,6 +29,7 @@ RUN groupadd --gid 10001 kali \
         --home-dir /opt/kali-pentest/home/tool --shell /bin/bash kali \
     && install -d -m 0755 /opt/kali-pentest/inventory /opt/kali-pentest/home \
     && install -d -m 0755 -o kali -g kali /workspace /opt/kali-pentest/home/tool \
+    && install -m 0644 -o kali -g kali /etc/skel/.bashrc /etc/skel/.profile /opt/kali-pentest/home/tool/ \
     && if [ -x /opt/conda/bin/conda ]; then ln -s /opt/conda/bin/conda /usr/local/bin/conda; fi
 
 RUN --network=none --mount=type=bind,source=runtime-packages,target=/tmp/runtime-packages \
@@ -61,4 +62,4 @@ ENV ENV=/etc/profile.d/ktools-welcome.sh
 
 USER kali:kali
 ENTRYPOINT []
-CMD ["/bin/sh"]
+CMD ["/bin/bash"]
