@@ -62,6 +62,36 @@ class CoreTests(unittest.TestCase):
         self.config["tools"][0]["enabled"] = False
         self.assertEqual(self.registry_from_config().tools, [])
 
+    def configure_conda_tool(self):
+        self.config["environment"]["conda"] = {
+            "version": "1.0.0-1", "url": "https://example.org/miniforge.sh", "sha256": "a" * 64,
+        }
+        self.config["tools"] = [{
+            "id": "cfg-tool", "category": "web",
+            "source": {"type": "git", "url": "https://example.org/tool"},
+            "version": {"tracking": "tag", "ref": "v1"},
+            "install": {"type": "recipe"},
+            "runtime": {"type": "conda", "python": "3.11", "entrypoint": ["cfg-tool"]},
+        }]
+        recipe = self.path / "recipes/cfg-tool/install.sh"
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def test_conda_runtime_is_normalized_without_interpreter_packages(self):
+        self.configure_conda_tool()
+        with patch.object(registry, "ROOT", self.path):
+            tool = self.registry_from_config().tools[0]
+        self.assertEqual(tool["runtime_type"], "conda")
+        self.assertEqual(tool["python"], "3.11")
+        self.assertNotIn("runtime_packages", tool)
+        self.assertEqual(tool["recipe"], "recipes/cfg-tool/install.sh")
+
+    def test_conda_runtime_requires_a_configured_installer(self):
+        self.configure_conda_tool()
+        self.config["environment"].pop("conda")
+        with patch.object(registry, "ROOT", self.path), self.assertRaisesRegex(ValueError, "environment.conda"):
+            self.registry_from_config()
+
     def test_rejects_additional_target(self):
         with self.assertRaisesRegex(ValueError, "only build target"):
             registry.load_registry(target="legacy")

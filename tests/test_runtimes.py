@@ -57,6 +57,38 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("conda run", (self.path / "verify-core.sh").read_text())
         self.assertEqual(json.loads((self.path / "tools.json").read_text())["tools"], [])
 
+    def test_python_spec_distinguishes_venv_and_conda(self):
+        self.assertEqual(build.python_spec({"runtime_type": "native"}), "-")
+        self.assertEqual(build.python_spec({"runtime_type": "python-venv", "python": "3.13"}), "venv:3.13")
+        self.assertEqual(build.python_spec({"runtime_type": "conda", "python": "3.11"}), "conda:3.11")
+
+    def test_conda_environments_are_created_by_the_locked_installer(self):
+        bundle = self.path / "bundle" / "tool"
+        bundle.mkdir(parents=True)
+        (bundle / "artifact").write_text("#!/bin/sh\nexit 0\n")
+        (bundle / "install.sh").write_text(
+            'install -m 0755 "$ARTIFACT_PATH" "$INSTALL_PREFIX/bin/tool"\n'
+            'printf "%s" "$PYTHON" > "$INSTALL_PREFIX/python-path.txt"\n'
+        )
+        (bundle.parent / "plan.tsv").write_text("tool\trelease\trecipe\ttool\tconda:3.11\n")
+        fake = self.path / "conda"
+        fake.write_text(
+            '#!/bin/sh\n'
+            'env=\n'
+            'while [ $# -gt 0 ]; do [ "$1" = -p ] && { shift; env=$1; }; shift; done\n'
+            'mkdir -p "$env/bin" "$env/conda-meta"\n'
+            'printf \'#!/bin/sh\\necho 3.11\\n\' > "$env/bin/python"\n'
+            'chmod 0755 "$env/bin/python"\n'
+        )
+        fake.chmod(0o755)
+        subprocess.run([
+            "sh", str(registry.ROOT / "docker/install-recipes.sh"), str(bundle.parent),
+            str(self.path / "tools"), str(self.path / "links"), str(self.path / "envs"),
+        ], check=True, capture_output=True, env=dict(os.environ, CONDA=str(fake)))
+        environment = self.path / "envs" / "tool"
+        self.assertEqual((self.path / "tools/tool/python-path.txt").read_text(), str(environment / "bin/python"))
+        self.assertIn(str(environment / "bin/python"), (self.path / "links/tool").read_text())
+
     def test_recipe_directory_is_available_during_install(self):
         bundle = self.path / "bundle" / "tool"
         (bundle / "recipe").mkdir(parents=True)

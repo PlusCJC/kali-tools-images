@@ -20,6 +20,7 @@ RUN --network=none --mount=type=bind,source=install-conda.sh,target=/tmp/install
 # without network access.
 RUN --mount=type=bind,source=install-recipes.sh,target=/tmp/install-recipes.sh \
     --mount=type=bind,source=sources,target=/tmp/locked-sources \
+    --mount=type=cache,target=/opt/conda/pkgs \
     /bin/sh /tmp/install-recipes.sh /tmp/locked-sources /opt/kali-pentest/tools \
     /opt/kali-pentest/links /opt/kali-pentest/environments
 

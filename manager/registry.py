@@ -73,8 +73,8 @@ def normalize_tool(tool, tool_id, lifecycle, location):
     runtime = mapping(tool.get("runtime"), "type entrypoint python", f"{location}.runtime")
     update = mapping(tool.get("update", {}), "policy", f"{location}.update")
     runtime_type = runtime.get("type", "native")
-    if runtime_type not in ("native", "python-venv"):
-        raise ValueError(f"{location}.runtime.type: expected native or python-venv")
+    if runtime_type not in ("native", "python-venv", "conda"):
+        raise ValueError(f"{location}.runtime.type: expected native, python-venv or conda")
 
     policy = update.get("policy", "review")
     if policy not in ("review", "pinned", "manual"):
@@ -109,11 +109,13 @@ def normalize_tool(tool, tool_id, lifecycle, location):
         "verify": verification,
         "runtime_type": runtime_type,
     }
-    if runtime_type == "python-venv":
+    if runtime_type in ("python-venv", "conda"):
         python = matching(runtime.get("python"), r"3(?:\.[0-9]+)?", f"{location}.runtime.python")
-        interpreter = f"python{python}"
-        normalized.update(python=python, runtime_packages=[interpreter, f"{interpreter}-venv"])
+        normalized["python"] = python
         matching(entrypoint[0], r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", f"{location}.runtime.entrypoint")
+        if runtime_type == "python-venv":
+            interpreter = f"python{python}"
+            normalized["runtime_packages"] = [interpreter, f"{interpreter}-venv"]
     elif "python" in runtime:
         raise ValueError(f"{location}.runtime.python: requires an isolated Python environment")
 
@@ -145,8 +147,8 @@ def normalize_tool(tool, tool_id, lifecycle, location):
             raise ValueError(f"{location}: Release requires release tracking and a standard or recipe install")
         matching(pin, r"[0-9A-Za-z][0-9A-Za-z._+-]*", f"{location}.version.ref")
         normalized["expected_sha256"] = matching(source.get("sha256"), SHA256, f"{location}.source.sha256")
-    if runtime_type == "python-venv" and normalized["install_type"] != "recipe":
-        raise ValueError(f"{location}: a Python source or Release artifact requires a recipe")
+    if runtime_type in ("python-venv", "conda") and normalized["install_type"] != "recipe":
+        raise ValueError(f"{location}: an isolated Python environment requires a recipe")
 
     if normalized["install_type"] == "recipe":
         normalized["recipe"] = f"recipes/{tool_id}/install.sh"
@@ -217,6 +219,10 @@ def load_registry(path=CONFIG, target="core"):
             legacy["tools"].append(tool_id)
         elif lifecycle == "active":
             selected.append(normalize_tool(tool, tool_id, lifecycle, location))
+    if installer is None:
+        for tool in selected:
+            if tool["runtime_type"] == "conda":
+                raise ValueError(f"{tool['tool_id']}: conda runtime requires environment.conda")
     staged_commands = [tool["entrypoint"][0] for tool in selected if tool["source_type"] != "apt"]
     if len(staged_commands) != len(set(staged_commands)):
         raise ValueError("Selected custom installations and venv launchers must have distinct entrypoints")

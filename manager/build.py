@@ -310,6 +310,15 @@ def stage_conda(folder, installer):
     (folder / "SHA256SUMS").write_text(f"{digest}  miniforge.sh\n", encoding="utf-8")
 
 
+def python_spec(tool):
+    """Describe the isolated environment for install-recipes.sh: venv:3.11, conda:3.11 or -."""
+    python = tool.get("python")
+    if python is None:
+        return "-"
+    name = "venv" if tool["runtime_type"] == "python-venv" else tool["runtime_type"]
+    return f"{name}:{python}"
+
+
 def prepare_context(context, lock, registry, environment):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
     for filename in ("install-core.sh", "install-recipes.sh", "install-conda.sh", "ktools-welcome.sh", "sudoers-kali"):
@@ -358,7 +367,7 @@ def prepare_context(context, lock, registry, environment):
                 sources.stage_source(entry, destination)
                 if "recipe" in tool:
                     shutil.copytree(ROOT / "recipes" / tool_id, destination / "recipe")
-                fields = [tool_id, source_type, tool["install_type"], tool["entrypoint"][0], python or "-"]
+                fields = [tool_id, source_type, tool["install_type"], tool["entrypoint"][0], python_spec(tool)]
                 plan.write("\t".join(fields) + "\n")
             quoted_id = shlex.quote(tool_id)
             checks.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
@@ -382,7 +391,10 @@ def prepare_context(context, lock, registry, environment):
             if tool["name"] != tool_id:
                 record["name"] = tool["name"]
             if python is not None:
-                record["runtime"] = {"type": "python-venv", "environment": f"/opt/kali-pentest/environments/{tool_id}"}
+                record["runtime"] = {
+                    "type": tool["runtime_type"],
+                    "environment": f"/opt/kali-pentest/environments/{tool_id}",
+                }
             records.append(record)
         checks.write('[ "$failed" -eq 0 ] || { printf \'Tool verification failed\\n\' >&2; exit 1; }\n')
     (context / "tools.json").write_text(json_text({

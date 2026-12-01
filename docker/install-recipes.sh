@@ -17,14 +17,38 @@ while IFS="$tab" read -r id source install_mode entrypoint python; do
         exit 1
     fi
     venv=
-    if [ "$python" != - ]; then
-        venv="$environments/$id"
-        "/usr/bin/python$python" -I -m venv --without-pip "$venv"
+    spec=
+    case "$python" in
+        -) ;;
+        conda:*)
+            spec=${python#conda:}
+            venv="$environments/$id"
+            "${CONDA:-/opt/conda/bin/conda}" create -y -q -p "$venv" --no-default-packages "python=$spec"
+            ;;
+        venv:*)
+            spec=${python#venv:}
+            venv="$environments/$id"
+            # Kept pip-free to save space; a recipe that needs pip runs
+            # "$PYTHON" -m ensurepip first.
+            "/usr/bin/python$spec" -I -m venv --without-pip "$venv"
+            ;;
+        *)
+            # Older plans pass a bare version, which always means a venv.
+            spec=$python
+            venv="$environments/$id"
+            "/usr/bin/python$spec" -I -m venv --without-pip "$venv"
+            ;;
+    esac
+    if [ -n "$venv" ]; then
         actual=$("$venv/bin/python" -I -c 'import sys; print("%d.%d" % sys.version_info[:2])')
         case "$actual" in
-            "$python"|"$python".*) ;;
-            *) printf '%s: expected Python %s, found %s\n' "$id" "$python" "$actual" >&2; exit 1 ;;
+            "$spec"|"$spec".*) ;;
+            *) printf '%s: expected Python %s, found %s\n' "$id" "$spec" "$actual" >&2; exit 1 ;;
         esac
+    fi
+    interpreter=/usr/bin/python3
+    if [ -n "$venv" ]; then
+        interpreter="$venv/bin/python"
     fi
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -42,8 +66,8 @@ while IFS="$tab" read -r id source install_mode entrypoint python; do
         (
             cd "$work"
             TOOL_ID="$id" SOURCE_DIR="$work/source" ARTIFACT_PATH="$input/artifact" \
-                INSTALL_PREFIX="$prefix" RECIPE_DIR="$recipe_dir" \
-                TARGET_PLATFORM=linux/amd64 PYTHON_VENV="$venv" \
+                INSTALL_PREFIX="$prefix" RECIPE_DIR="$recipe_dir" PYTHON="$interpreter" \
+                ENTRYPOINT="$entrypoint" TARGET_PLATFORM=linux/amd64 PYTHON_VENV="$venv" \
                 /bin/sh "$recipe"
         )
     else

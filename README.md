@@ -98,4 +98,26 @@ ktools describe --import-file /workspace/desc.tsv
 
 Git 来源需要声明 HTTPS 仓库、跟踪引用及安装 Recipe。Release 来源需要指定 HTTPS 制品地址、版本和 SHA-256。单个可执行文件可直接安装，源码、归档或有特殊安装步骤的工具使用 `recipes/<工具 ID>/install.sh`。管理器在执行安装前验证来源和制品，Recipe 使用 `SOURCE_DIR` 或 `ARTIFACT_PATH` 读取输入，将入口写入 `$INSTALL_PREFIX/bin/<入口名>`。
 
-整个 `recipes/<工具 ID>/` 目录会复制进构建上下文，脚本可用 `RECIPE_DIR` 读取同目录的依赖文件。安装阶段允许联网，recipe 可以直接用 `pip`、`npm`、`go` 等工具拉取依赖。最后的验收阶段保持断网，因此构建通过即代表镜像可以在无网络环境运行。需要完全可复现时，把依赖随 `RECIPE_DIR` 一并提交，构建就不再依赖外部仓库。需要隔离 Python 环境时声明 `runtime.type: python-venv`，虚拟环境以 `--without-pip` 创建，依赖放入其 `site-packages` 目录。
+整个 `recipes/<工具 ID>/` 目录会复制进构建上下文，脚本可用 `RECIPE_DIR` 读取同目录的依赖文件。安装阶段允许联网，recipe 可以直接用 `pip`、`npm`、`go` 等工具拉取依赖。最后的验收阶段保持断网，因此构建通过即代表镜像可以在无网络环境运行。需要完全可复现时，把依赖随 `RECIPE_DIR` 一并提交，构建就不再依赖外部仓库。需要隔离 Python 环境时有两种选择，两者共用 `environments/<工具 ID>/` 目录和同一套启动器，`ktools verify` 也复用同一段校验：
+
+| `runtime` | 环境来源 | 体积 | 适用 |
+| --- | --- | --- | --- |
+| `python-venv` | 系统 Python，`python3 -m venv --without-pip` | 几乎为零 | 脚本类工具、少量纯 Python 依赖 |
+| `conda` | 共享 Miniforge，`conda create -p ... python=<版本>` | 每个环境 150–400 MB | 需要指定 Python 版本，或依赖自带 C 库 |
+
+`conda` 方式要求 `environment.conda` 已配置，且构建时可访问 conda-forge，包缓存在 `/opt/conda/pkgs` 中跨构建复用。`python-venv` 创建的虚拟环境不带 pip，需要时在 recipe 中先执行 `"$PYTHON" -m ensurepip`。
+
+recipe 可用的变量：
+
+| 变量 | 用途 |
+| --- | --- |
+| `SOURCE_DIR` | git 来源解包后的源码目录 |
+| `ARTIFACT_PATH` | release 来源的制品 |
+| `RECIPE_DIR` | recipe 所在目录，可放置随附依赖 |
+| `INSTALL_PREFIX` | 安装前缀，入口写到 `bin/<ENTRYPOINT>` |
+| `PYTHON` | 该工具的解释器（venv 或 conda），无环境时为 `/usr/bin/python3` |
+| `ENTRYPOINT` | 期望的入口名 |
+| `PYTHON_VENV` | 环境目录，无环境时为空 |
+| `TOOL_ID` / `TARGET_PLATFORM` | 工具 ID 与 `linux/amd64` |
+
+`/usr/local/bin/<ENTRYPOINT>` 的启动器由框架生成，recipe 不需要自己写 wrapper，只需把可执行文件放到 `$INSTALL_PREFIX/bin/$ENTRYPOINT`。

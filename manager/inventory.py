@@ -111,11 +111,15 @@ def verify_tool(tool):
     errors = []
     if not entrypoint or not Path(entrypoint).is_file():
         errors.append("entrypoint missing or not executable")
-    if runtime_type == "python-venv":
+    if runtime_type in ("python-venv", "conda"):
         environment = Path(runtime["environment"])
         interpreter = environment / "bin/python"
-        if not (environment / "pyvenv.cfg").is_file() or not os.access(interpreter, os.X_OK):
-            errors.append("Python virtual environment missing or incomplete")
+        marker = (
+            (environment / "pyvenv.cfg").is_file() if runtime_type == "python-venv"
+            else (environment / "conda-meta").is_dir()
+        )
+        if not marker or not os.access(interpreter, os.X_OK):
+            errors.append(f"{runtime_type} environment missing or incomplete")
 
     source = tool["source"]
     expected = dict(runtime.get("packages", {}))
