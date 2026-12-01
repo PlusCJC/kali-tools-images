@@ -26,6 +26,9 @@ ARCH = PLATFORM.split("/")[1]
 # A tool check must never hold the build open; interactive or network-bound
 # commands are cut off and reported instead.
 VERIFY_TIMEOUT = 60
+# Mirrors the network policy of the recipe stage in the Dockerfile. Recipes may
+# fetch their own dependencies, while the verification stage stays offline.
+INSTALL_NETWORK = "enabled"
 
 APT_LOOKUP = r"""
 export LC_ALL=C
@@ -427,7 +430,7 @@ def build_image(image, lock, registry, environment):
         write_json(destination / "build.json", {
             "kind": "build-record", "schema_version": 2, "image": image, "image_id": image_id,
             "environment_lock_sha256": lock_digest(environment), "tool_lock_sha256": lock_digest(lock),
-            "build_inputs_sha256": build_inputs, "verification": "passed",
+            "build_inputs_sha256": build_inputs, "install_network": INSTALL_NETWORK, "verification": "passed",
         })
         docker("image", "tag", image_id, image)
         print(f"{image} ({image_id})\nInventory: {destination.relative_to(ROOT)}")

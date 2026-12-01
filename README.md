@@ -40,6 +40,8 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 
 未变化的工具不会重新下载或重新查询索引，因此 70 个工具日常维护的成本与只维护一个小工具集相同。若怀疑某条锁已过期，用 `make lock TOOL=<id>` 单独复核，不必全量刷新。
 
+工具锁的用途是让维护者逐项核对版本：APT 记录完整包版本，Git 记录 Commit，Release 记录版本与 SHA-256。摘要由构建期自动校验，人工只需确认版本一列。
+
 | 文件 | 用途 |
 | --- | --- |
 | `locks/environment.lock.json` | 环境基线和共享运行时安装器 |
@@ -96,4 +98,4 @@ ktools describe --import-file /workspace/desc.tsv
 
 Git 来源需要声明 HTTPS 仓库、跟踪引用及安装 Recipe。Release 来源需要指定 HTTPS 制品地址、版本和 SHA-256。单个可执行文件可直接安装，源码、归档或有特殊安装步骤的工具使用 `recipes/<工具 ID>/install.sh`。管理器在执行安装前验证来源和制品，Recipe 使用 `SOURCE_DIR` 或 `ARTIFACT_PATH` 读取输入，将入口写入 `$INSTALL_PREFIX/bin/<入口名>`。
 
-整个 `recipes/<工具 ID>/` 目录会复制进构建上下文，脚本可用 `RECIPE_DIR` 读取同目录的依赖文件。构建期没有网络，依赖必须随 recipe 提供。需要隔离 Python 环境时声明 `runtime.type: python-venv`，虚拟环境以 `--without-pip` 创建，依赖放入其 `site-packages` 目录。
+整个 `recipes/<工具 ID>/` 目录会复制进构建上下文，脚本可用 `RECIPE_DIR` 读取同目录的依赖文件。安装阶段允许联网，recipe 可以直接用 `pip`、`npm`、`go` 等工具拉取依赖。最后的验收阶段保持断网，因此构建通过即代表镜像可以在无网络环境运行。需要完全可复现时，把依赖随 `RECIPE_DIR` 一并提交，构建就不再依赖外部仓库。需要隔离 Python 环境时声明 `runtime.type: python-venv`，虚拟环境以 `--without-pip` 创建，依赖放入其 `site-packages` 目录。

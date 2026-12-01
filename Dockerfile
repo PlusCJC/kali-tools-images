@@ -15,7 +15,10 @@ FROM packages AS recipe-build
 RUN --network=none --mount=type=bind,source=install-conda.sh,target=/tmp/install-conda.sh \
     --mount=type=bind,source=conda,target=/tmp/locked-conda \
     /bin/sh /tmp/install-conda.sh /tmp/locked-conda
-RUN --network=none --mount=type=bind,source=install-recipes.sh,target=/tmp/install-recipes.sh \
+# Recipes may fetch language dependencies while installing. The verification
+# stage below stays offline, so a passing build still proves the image runs
+# without network access.
+RUN --mount=type=bind,source=install-recipes.sh,target=/tmp/install-recipes.sh \
     --mount=type=bind,source=sources,target=/tmp/locked-sources \
     /bin/sh /tmp/install-recipes.sh /tmp/locked-sources /opt/kali-pentest/tools \
     /opt/kali-pentest/links /opt/kali-pentest/environments
