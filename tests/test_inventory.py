@@ -75,6 +75,29 @@ class InventoryTests(unittest.TestCase):
             human = subprocess.check_output([*command, "info", "--external", "legacy", "--format", "text"], text=True)
             self.assertEqual(human.splitlines(), ["Runtime  legacy", "Status   Not configured"])
 
+    def test_describe_overrides_presentation_without_touching_the_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "tools.json"
+            expected = manifest("core", "1.0")
+            expected["tools"][0]["description"] = "build text"
+            path.write_text(json.dumps(expected))
+            command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(path)]
+            environment = dict(os.environ, KTOOLS_OVERRIDES=str(root / "overrides.json"))
+            info = [*command, "info", "jq", "--format", "json"]
+
+            subprocess.run([*command, "describe", "jq", "local text"], check=True, capture_output=True, env=environment)
+            self.assertEqual(json.loads(subprocess.check_output(info, text=True, env=environment))["description"],
+                             "local text")
+            self.assertEqual(json.loads(path.read_text())["tools"][0]["description"], "build text")
+            self.assertEqual(subprocess.check_output([*command, "describe", "--list"], text=True, env=environment),
+                             "jq\tlocal text\n")
+
+            subprocess.run([*command, "describe", "jq", "--clear"], check=True, capture_output=True, env=environment)
+            self.assertEqual(json.loads(subprocess.check_output(info, text=True, env=environment))["description"],
+                             "build text")
+            self.assertEqual(json.loads((root / "overrides.json").read_text()), {"tools": {}})
+
     def test_list_default_tsv_and_aligned_table(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tools.json"

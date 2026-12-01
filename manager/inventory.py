@@ -14,6 +14,69 @@ import unicodedata
 
 
 IMAGE_INVENTORY = Path("/opt/kali-pentest/inventory/tools.json")
+DEFAULT_OVERRIDES = Path(".config/ktools/overrides.json")
+OVERRIDABLE = ("name", "description")
+
+
+def overrides_path():
+    configured = os.environ.get("KTOOLS_OVERRIDES")
+    return Path(configured) if configured else Path.home() / DEFAULT_OVERRIDES
+
+
+def load_overrides(path):
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("tools"), dict):
+        raise ValueError(f"{path}: expected a tools mapping")
+    overrides = {}
+    for tool_id, fields in data["tools"].items():
+        if not isinstance(fields, dict) or fields.keys() - set(OVERRIDABLE):
+            raise ValueError(f"{path}: {tool_id}: only {', '.join(OVERRIDABLE)} can be overridden")
+        overrides[tool_id] = {key: " ".join(str(value).split()) for key, value in fields.items()}
+    return overrides
+
+
+def save_overrides(path, overrides):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps({"tools": overrides}, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def apply_overrides(tools, overrides):
+    for tool in tools:
+        for key, value in overrides.get(tool["tool_id"], {}).items():
+            if value:
+                tool[key] = value
+            else:
+                tool.pop(key, None)
+    return tools
+
+
+def description_base(tools):
+    return {tool["tool_id"]: " ".join(str(tool.get("description") or "").split()) for tool in tools}
+
+
+def record_description(overrides, base, tool_id, text):
+    if tool_id not in base:
+        raise ValueError(f"unknown tool ID: {tool_id}")
+    if text == base[tool_id]:
+        overrides.pop(tool_id, None)
+        return
+    overrides[tool_id] = {**overrides.get(tool_id, {}), "description": text}
+
+
+def read_description_rows(path):
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        tool_id, _, text = line.partition("\t")
+        rows.append((tool_id.strip(), " ".join(text.split())))
+    return rows
 
 
 def file_sha256(path):
@@ -202,6 +265,26 @@ def show_checks(checks):
         print_columns(failures)
 
 
+def run_describe(args, tools, overrides, base):
+    path = overrides_path()
+    if args.list:
+        for tool in tools:
+            print(f"{tool['tool_id']}\t{' '.join(str(tool.get('description') or '').split())}")
+        return 0
+    if args.import_file:
+        for tool_id, text in read_description_rows(args.import_file):
+            record_description(overrides, base, tool_id, text)
+    elif args.tool_id is not None and args.clear:
+        overrides.pop(args.tool_id, None)
+    elif args.tool_id is not None and args.text is not None:
+        record_description(overrides, base, args.tool_id, " ".join(args.text.split()))
+    else:
+        raise ValueError("describe requires --list, --import-file, <tool_id> <text> or <tool_id> --clear")
+    save_overrides(path, overrides)
+    print(path)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(prog="ktools", description=__doc__)
     parser.add_argument("--manifest", type=Path, default=IMAGE_INVENTORY)
@@ -226,6 +309,12 @@ def main():
     docs = commands.add_parser("docs", help="generate the Markdown tool overview")
     docs.add_argument("--inventory-root", type=Path, default=Path("inventory"))
     docs.add_argument("--output", type=Path, default=Path("docs/TOOLS.md"))
+    describe = commands.add_parser("describe", help="list or adjust tool descriptions without rebuilding")
+    describe.add_argument("tool_id", nargs="?")
+    describe.add_argument("text", nargs="?")
+    describe.add_argument("--list", action="store_true", help="print ID and description as TSV")
+    describe.add_argument("--import-file", type=Path, help="apply a TSV exported with --list")
+    describe.add_argument("--clear", action="store_true", help="drop the local override of a tool")
     args = parser.parse_args()
     try:
         if args.command == "docs":
@@ -248,11 +337,16 @@ def main():
                 print_json(externals[args.tool_id])
             return 0
         tools = sorted(manifest["tools"], key=lambda tool: tool["tool_id"])
+        base = description_base(tools)
+        overrides = load_overrides(overrides_path())
+        apply_overrides(tools, overrides)
         tool_id = getattr(args, "tool_id", None)
         if tool_id is not None:
             tools = [tool for tool in tools if tool["tool_id"] == tool_id]
             if not tools:
                 raise ValueError(f"unknown tool ID: {tool_id}")
+        if args.command == "describe":
+            return run_describe(args, tools, overrides, base)
         if args.command == "export":
             print_json(manifest)
         elif args.command == "info":

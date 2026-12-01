@@ -46,6 +46,21 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 
 `conda` 使用 `/opt/conda`。按需将自建环境放在可写目录。系统 Python 仍可通过 `/usr/bin/python3` 使用。镜像内的 `ktools list` 和 `ktools verify` 查询及复核渗透测试工具。用 `ktools info --external legacy` 查询预留的外部运行接口，默认返回 `not_configured`。
 
+## 调整工具描述
+
+`name` 与 `description` 的正式值保存在 `config/tools.yaml`。它们不进入工具锁，改动后直接 `make build` 即可，不需要重新执行 `make lock`，前面的镜像层全部命中缓存。
+
+构建完成后还要临时改文字时，用 `ktools describe`，覆盖写入 `~/.config/ktools/overrides.json`，镜像内清单保持只读：
+
+```sh
+ktools describe nmap "端口与服务识别"
+ktools describe nmap --clear
+ktools describe --list > /workspace/desc.tsv   # 编辑后回灌
+ktools describe --import-file /workspace/desc.tsv
+```
+
+覆盖只改变 `list`、`info`、`search`、`export` 展示的名称和描述，不参与版本与入口校验。导入时只记录与镜像清单不同的条目，因此同一份 TSV 反复导入不会把全部工具锁死。容器重建后覆盖丢失，需要保留时把覆盖文件放在 `/workspace`，并用 `KTOOLS_OVERRIDES` 指向它。
+
 ## 扩展工具
 
 普通 APT 工具添加一条声明即可。包名和 ID 相同时，可以省略 `source.package`。`name` 与 `description` 用于 `ktools info`、`ktools search` 和工具总览。
