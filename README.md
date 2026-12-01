@@ -15,7 +15,7 @@
 | forensics | 1 | Binwalk |
 | exploit | 1 | ExploitDB（命令入口 searchsploit） |
 
-共 70 个命令行工具，完整清单由 `ktools list`、`ktools search <词>` 或 `make docs` 生成。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
+共 70 个命令行工具，完整清单见下文"工具清单"一节；运行时可用 `ktools list`、`ktools search <词>` 或 `make docs` 生成带版本的清单。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
 
 Web 爆破字典默认**不安装**，避免镜像被字典占去近 1 GB；需要时由使用者在容器内自行下载。容器启动提示的 `wordlists` 一行显示当前状态，未安装时直接给出两条下载命令。`ktools dictionaries` 输出同样的状态、下载命令、常用字典路径和 `ffuf` 示例，重定向时输出 JSON：
 
@@ -26,6 +26,23 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 ```
 
 构建期仍可用 `WORDLISTS` 开关把字典固化进镜像：`basic` 安装 `wordlists`（含 rockyou 与 dirb 字典），`full` 追加 `seclists`（`/usr/share/seclists`，并为它建立 `/usr/share/wordlists/seclists` 链接）。未安装字典时，`ffuf`、`gobuster`、`feroxbuster` 等工具需自行指定 `-w`。
+
+## 工具清单
+
+按 `config/tools.yaml` 的分类列出全部工具；带版本与构建期检查结果的实测清单由 `make docs` 生成到 `docs/TOOLS.md`。
+
+- **web（32）**：Arjun、bettercap、Commix、Dalfox、DIRB、dirsearch、Feroxbuster、ffuf、Gitleaks、Gobuster、Gospider、Hakrawler、HTTPie、httprobe、httpx、Katana、mitmproxy、Nikto、Nuclei、PadBuster、ParamSpider、Skipfish、sqlmap、SQLNinja、SSTImap、TruffleHog、WAFW00F、Wapiti、Weevely、Wfuzz、WhatWeb、XSStrike
+- **dns（10）**：AltDNS、Amass、DNSEnum、DNSRecon、dnsx、Fierce、MassDNS、Recon-ng、Subfinder、theHarvester
+- **network（7）**：ARP Scan、hping3、Masscan、Naabu、Netdiscover、Nmap、RustScan
+- **windows（6）**：Enum4linux-ng、Impacket、NBTScan、NetExec、Responder、SMBMap
+- **password（5）**：Hashcat、Hydra、John the Ripper、Medusa、Ncrack
+- **cms（3）**：CMSeeK、JoomScan、WPScan
+- **tls（3）**：sslscan、SSLyze、testssl.sh
+- **traffic（2）**：tcpdump、TShark
+- **forensics（1）**：Binwalk
+- **exploit（1）**：ExploitDB
+
+`ktools list` 输出工具 ID、版本与分类，`ktools info <工具>` 给出入口、来源、环境与描述，`ktools search <词>` 在 ID、名称、分类和描述中查找。
 
 ## 两份锁
 
