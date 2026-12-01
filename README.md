@@ -2,7 +2,9 @@
 
 当前版本 0.7.1，面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python、共享 Conda 和常用命令行工具。渗透测试工具从注册表安装，各自在工具锁中记录制品。版本历史与各版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
-Core 共 70 个命令行工具，分十类：web 32、dns 10、network 7、windows 6、password 5、cms 3、tls 3、traffic 2、forensics 1、exploit 1，完整名称见[工具清单](#工具清单)一节。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值，数量与名称以 `config/tools.yaml` 为准。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
+`config/tools.yaml` 声明了 70 个命令行工具，分十类：web 32、dns 10、network 7、windows 6、password 5、cms 3、tls 3、traffic 2、forensics 1、exploit 1，完整工具 ID 见[工具清单](#工具清单)一节。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
+
+当前 `locks/tools.lock.json` 与已构建的 `core-0.7.1` 镜像仍只包含最初十个工具：dnsrecon、ffuf、gobuster、nikto、nmap、nuclei、sslscan、tcpdump、tshark、whatweb。要让镜像包含全部 70 个，先执行 `make lock` 生成候选锁，审核后 `make approve-lock`，再执行 `make build`。
 
 Web 爆破字典默认**不安装**，避免镜像被字典占去近 1 GB；需要时由使用者在容器内自行下载。容器启动提示的 `wordlists` 一行显示当前状态，未安装时直接给出两条下载命令。`ktools dictionaries` 输出同样的状态、下载命令、常用字典路径和 `ffuf` 示例，重定向时输出 JSON：
 
@@ -16,18 +18,18 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 
 ## 工具清单
 
-按 `config/tools.yaml` 的分类列出全部工具；带版本与构建期检查结果的实测清单由 `make docs` 生成到 `docs/TOOLS.md`。
+按 `config/tools.yaml` 列出全部工具。条目为工具 ID，即命令名与 `ktools info <ID>` 使用的键；括号内标注与 ID 不同的显示名称或入口。带版本与构建期检查结果的实测清单由 `make docs` 生成到 `docs/TOOLS.md`。
 
-- **web（32）**：Arjun、bettercap、Commix、Dalfox、DIRB、dirsearch、Feroxbuster、ffuf、Gitleaks、Gobuster、Gospider、Hakrawler、HTTPie、httprobe、httpx、Katana、mitmproxy、Nikto、Nuclei、PadBuster、ParamSpider、Skipfish、sqlmap、SQLNinja、SSTImap、TruffleHog、WAFW00F、Wapiti、Weevely、Wfuzz、WhatWeb、XSStrike
-- **dns（10）**：AltDNS、Amass、DNSEnum、DNSRecon、dnsx、Fierce、MassDNS、Recon-ng、Subfinder、theHarvester
-- **network（7）**：ARP Scan、hping3、Masscan、Naabu、Netdiscover、Nmap、RustScan
-- **windows（6）**：Enum4linux-ng、Impacket、NBTScan、NetExec、Responder、SMBMap
-- **password（5）**：Hashcat、Hydra、John the Ripper、Medusa、Ncrack
-- **cms（3）**：CMSeeK、JoomScan、WPScan
-- **tls（3）**：sslscan、SSLyze、testssl.sh
-- **traffic（2）**：tcpdump、TShark
-- **forensics（1）**：Binwalk
-- **exploit（1）**：ExploitDB（命令入口 `searchsploit`）
+- **web（32）**：arjun、bettercap、commix、dalfox、dirb、dirsearch、feroxbuster、ffuf、gitleaks、gobuster、gospider、hakrawler、httpie、httprobe、httpx、katana、mitmproxy、nikto、nuclei、padbuster、paramspider、skipfish、sqlmap、sqlninja、sstimap、trufflehog、wafw00f、wapiti、weevely、wfuzz、whatweb、xsstrike
+- **dns（10）**：altdns、amass、dnsenum、dnsrecon、dnsx、fierce、massdns、recon-ng、subfinder、theharvester
+- **network（7）**：arp-scan（ARP Scan）、hping3、masscan、naabu、netdiscover、nmap、rustscan
+- **windows（6）**：enum4linux-ng、impacket-scripts（Impacket，入口 impacket-*）、nbtscan、netexec、responder、smbmap
+- **password（5）**：hashcat、hydra、john（John the Ripper）、medusa、ncrack
+- **cms（3）**：cmseek、joomscan、wpscan
+- **tls（3）**：sslscan、sslyze、testssl（入口 testssl.sh）
+- **traffic（2）**：tcpdump、tshark
+- **forensics（1）**：binwalk
+- **exploit（1）**：exploitdb（入口 searchsploit）
 
 `ktools list` 输出工具 ID、版本与分类，`ktools info <工具>` 给出入口、来源、环境与描述，`ktools search <词>` 在 ID、名称、分类和描述中查找。
 
