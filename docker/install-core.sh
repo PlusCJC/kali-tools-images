@@ -17,8 +17,9 @@ mkdir -p "$archives" "$source_parts"
 chmod 0755 "$archives"
 cp -a /etc/apt/sources.list.d/. "$source_parts/"
 if [ -f "$source_parts/kali.sources" ]; then
-    # Use Kali's direct endpoint during the build, retaining the suite and signature key.
-    sed -i 's|http://http\.kali\.org/kali/|http://kali.download/kali/|' "$source_parts/kali.sources"
+    # Use an explicit mirror during the build, retaining the suite and signature key.
+    mirror=${APT_MIRROR:-http://kali.download/kali/}
+    sed -i "s|http://http\.kali\.org/kali/|$mirror|" "$source_parts/kali.sources"
 fi
 
 apt() {

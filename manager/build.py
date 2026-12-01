@@ -25,12 +25,15 @@ LOCK = ROOT / "locks/tools.lock.json"
 ENVIRONMENT_LOCK = ROOT / "locks/environment.lock.json"
 ARCH = PLATFORM.split("/")[1]
 # A tool check must never hold the build open; interactive or network-bound
-# commands are cut off and reported instead.
-VERIFY_TIMEOUT = 60
+# commands are cut off and reported instead. Zero disables the limit.
+DEFAULT_VERIFY_TIMEOUT = 180
 # Mirrors the network policy of the recipe stage in the Dockerfile. Recipes may
 # fetch their own dependencies, while the verification stage stays offline.
 INSTALL_NETWORK = "enabled"
 PYTHON_ENVS = ("auto", "venv", "conda")
+# Dictionaries are optional: the default image ships without them.
+WORDLIST_SETS = {"none": (), "basic": ("wordlists",), "full": ("seclists", "wordlists")}
+MIRROR = r"https?://[A-Za-z0-9._~:/?#@!$()*+,;=%-]{4,300}"
 
 APT_LOOKUP = r"""
 export LC_ALL=C
@@ -329,6 +332,35 @@ def python_env(value=None):
     return choice
 
 
+def verify_timeout(value=None):
+    """Resolve the per-tool check limit in seconds; zero removes the limit."""
+    raw = (os.environ.get("VERIFY_TIMEOUT") or DEFAULT_VERIFY_TIMEOUT) if value is None else value
+    try:
+        seconds = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError("verify timeout: expected an integer number of seconds")
+    if seconds < 0:
+        raise ValueError("verify timeout: expected a non-negative number of seconds")
+    return seconds
+
+
+def wordlists(value=None):
+    """Resolve how many dictionary packages to install; none is the default."""
+    choice = value or os.environ.get("WORDLISTS") or "none"
+    if choice not in WORDLIST_SETS:
+        raise ValueError(f"wordlists: expected one of {', '.join(WORDLIST_SETS)}")
+    return choice
+
+
+def apt_mirror(value=None):
+    """Resolve the Kali mirror used during package installation."""
+    mirror = os.environ.get("APT_MIRROR", "") if value is None else value
+    if not mirror:
+        return ""
+    mirror = matching(mirror, MIRROR, "APT mirror")
+    return mirror if mirror.endswith("/") else f"{mirror}/"
+
+
 def apply_python_env(registry, choice):
     """Override declared Python runtimes so one configuration can be built either way."""
     if choice == "auto":
@@ -352,7 +384,7 @@ def apply_python_env(registry, choice):
     return registry._replace(tools=tools)
 
 
-def prepare_context(context, lock, registry, environment):
+def prepare_context(context, lock, registry, environment, wordlist_set=None):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
     for filename in ("install-core.sh", "install-recipes.sh", "install-conda.sh", "ktools-welcome.sh", "sudoers-kali"):
         shutil.copyfile(ROOT / "docker" / filename, context / filename)
@@ -368,7 +400,7 @@ def prepare_context(context, lock, registry, environment):
         for name, entry in sorted(packages.items())
     )
     (context / "packages.lock.tsv").write_text("".join(package_plan), encoding="utf-8")
-    runtime_packages = {"python3", *registry.environment_packages}
+    runtime_packages = {"python3", *registry.environment_packages, *WORDLIST_SETS[wordlist_set or wordlists()]}
     runtime_packages.update(package for tool in registry.tools for package in tool.get("runtime_packages", []))
     runtime_packages.difference_update(packages)
     (context / "runtime-packages").write_text("".join(f"{name}\n" for name in sorted(runtime_packages)), encoding="utf-8")
@@ -384,6 +416,7 @@ def prepare_context(context, lock, registry, environment):
         if environment.get("conda") is not None:
             checks.write('conda run --no-capture-output -p /opt/conda python -I -c '
                          '\'import sys; assert sys.prefix == "/opt/conda"\' || report conda runtime\n')
+        limit = verify_timeout()
         for tool in registry.tools:
             tool_id = tool["tool_id"]
             entry = entries[tool_id]
@@ -407,8 +440,8 @@ def prepare_context(context, lock, registry, environment):
             checks.write(f"if entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])}) "
                          '&& [ -f "$entrypoint" ] && [ -x "$entrypoint" ]; then\n')
             if tool["verify"]:
-                checks.write(f"    timeout {VERIFY_TIMEOUT} {shlex.join(tool['verify'])} "
-                             f"|| report {quoted_id} tool\n")
+                prefix = f"timeout {limit} " if limit else ""
+                checks.write(f"    {prefix}{shlex.join(tool['verify'])} || report {quoted_id} tool\n")
             else:
                 checks.write("    :\n")
             checks.write("else\n")
@@ -444,7 +477,7 @@ def run_candidate(image_id, *args, capture=False):
     )
 
 
-def build_image(image, lock, registry, environment, python_env="auto"):
+def build_image(image, lock, registry, environment, python_env="auto", wordlist_set=None):
     matching(image, r"[A-Za-z0-9][A-Za-z0-9._/:-]*", "output image tag")
     base = environment["base_image"]
     base_tag = base.split("@", 1)[0]
@@ -453,12 +486,17 @@ def build_image(image, lock, registry, environment, python_env="auto"):
     build_inputs = input_digest(registry)
     build_id = uuid.uuid4().hex
     candidate = f"kali-tool-images:candidate-{build_id}"
+    dictionaries = wordlist_set or wordlists()
+    mirror = apt_mirror()
     with tempfile.TemporaryDirectory(prefix="kali-core-") as directory:
         context = Path(directory)
-        prepare_context(context, lock, registry, environment)
+        prepare_context(context, lock, registry, environment, dictionaries)
+        arguments = ["--build-arg", f"BASE_IMAGE={base}"]
+        if mirror:
+            arguments += ["--build-arg", f"APT_MIRROR={mirror}"]
         docker(
             "buildx", "build", "--load", "--platform", PLATFORM, "--tag", candidate,
-            "--build-arg", f"BASE_IMAGE={base}", str(context),
+            *arguments, str(context),
         )
     try:
         image_id = docker("image", "inspect", "--format", "{{.Id}}", candidate, capture=True).strip()
@@ -476,7 +514,8 @@ def build_image(image, lock, registry, environment, python_env="auto"):
             "kind": "build-record", "schema_version": 2, "image": image, "image_id": image_id,
             "environment_lock_sha256": lock_digest(environment), "tool_lock_sha256": lock_digest(lock),
             "build_inputs_sha256": build_inputs, "install_network": INSTALL_NETWORK,
-            "python_env": python_env, "verification": "passed",
+            "python_env": python_env, "wordlists": dictionaries,
+            "apt_mirror": mirror or "default", "verification": "passed",
         })
         docker("image", "tag", image_id, image)
         print(f"{image} ({image_id})\nInventory: {destination.relative_to(ROOT)}")

@@ -33,10 +33,6 @@ environment:
     - ripgrep
     - rlwrap
     - rsync
-    # Web 爆破字典。seclists 提供 /usr/share/seclists，wordlists 提供
-    # /usr/share/wordlists 与 dirb 自带字典；两者合计约增加 1 GB 解压体积，
-    # 需要精简镜像时可只保留 wordlists。
-    - seclists
     - socat
     - strace
     - sudo
@@ -48,7 +44,6 @@ environment:
     - vim
     - wget
     - whois
-    - wordlists
     - xxd
     - xz-utils
     - yq

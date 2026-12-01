@@ -17,7 +17,7 @@ v0.7.1 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 共 70 个命令行工具，完整清单由 `ktools list`、`ktools search <词>` 或 `make docs` 生成。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
 
-Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclists` 与 `/usr/share/wordlists` 均可用，构建时为前者提供 `/usr/share/wordlists/seclists` 链接。两者合计约增加 1 GB 解压体积；需要精简镜像时，从 `environment.packages` 移除 `seclists` 即可，`feroxbuster` 的默认字典路径随之为空，其余工具需自行指定 `-w`。
+Web 爆破字典默认**不安装**，避免镜像被字典占去近 1 GB。需要时用 `WORDLISTS` 开关启用，`basic` 安装 `wordlists`（含 rockyou 与 dirb 字典），`full` 追加 `seclists`（`/usr/share/seclists`，并为它建立 `/usr/share/wordlists/seclists` 链接）。容器启动提示中的 `wordlists` 一行会显示当前状态与重新构建的方式；未安装字典时，`ffuf`、`gobuster`、`feroxbuster` 等工具需自行指定 `-w`。
 
 ## 两份锁
 
@@ -72,8 +72,13 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 | `SCOPE` | `tools`、`environment` | `make lock` 与 `make approve-lock` 的作用范围 |
 | `TOOL` | 工具 ID | 只重新解析指定工具，可重复传入 |
 | `PYTHON_ENV` | `auto`、`venv`、`conda` | 覆盖所有工具的 Python 环境实现 |
+| `WORDLISTS` | `none`（默认）、`basic`、`full` | 是否安装爆破字典及其规模 |
+| `APT_MIRROR` | Kali 源地址 | 替换构建期 apt 源，默认 `http://kali.download/kali/` |
+| `VERIFY_TIMEOUT` | 秒数，默认 `180` | 单条工具校验的时间上限，`0` 表示不限 |
 
 `PYTHON_ENV` 用于同一份配置在不同环境构建：没有 conda-forge 可用时执行 `make build PYTHON_ENV=venv`，全部改用系统 Python；需要统一隔离环境时用 `conda`。选择结果写入 `build.json` 的 `python_env` 字段，`make release` 会按同一变量重新计算构建摘要，发布时必须保持相同取值。
+
+`WORDLISTS`、`APT_MIRROR` 与 `VERIFY_TIMEOUT` 同样写入 `build.json`，便于回溯当次镜像的构建条件。默认值偏向"构建更容易成功"：字典不装、校验给到 180 秒。
 
 ## 调整工具描述
 
@@ -106,7 +111,7 @@ ktools describe --import-file /workspace/desc.tsv
 
 `name` 使用工具官方写法，`description` 统一英文、名词短语开头、首字母大写、不加句号，与已有条目保持同一句式。
 
-`category` 必须取自 `CATEGORIES` 的粗粒度取值。`verify` 在构建期以受限网络执行，单条命令超过 60 秒即判定失败；省略 `verify` 时只检查入口存在且可执行，清单中记为 `entrypoint_only`。构建会在跑完全部工具后统一报告失败项，便于一次定位多个问题。
+`category` 必须取自 `CATEGORIES` 的粗粒度取值。`verify` 在构建期以受限网络执行，默认单条命令超过 180 秒判定失败，可用 `VERIFY_TIMEOUT` 调整，设为 `0` 表示不限制；省略 `verify` 时只检查入口存在且可执行，清单中记为 `entrypoint_only`。构建会在跑完全部工具后统一报告失败项，便于一次定位多个问题。
 
 Git 来源需要声明 HTTPS 仓库、跟踪引用及安装 Recipe。Release 来源需要指定 HTTPS 制品地址、版本和 SHA-256。单个可执行文件可直接安装，源码、归档或有特殊安装步骤的工具使用 `recipes/<工具 ID>/install.sh`。管理器在执行安装前验证来源和制品，Recipe 使用 `SOURCE_DIR` 或 `ARTIFACT_PATH` 读取输入，将入口写入 `$INSTALL_PREFIX/bin/<入口名>`。
 

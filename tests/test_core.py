@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from contextlib import redirect_stderr
 from pathlib import Path
 import subprocess
@@ -85,6 +86,42 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(tool["python"], "3.11")
         self.assertNotIn("runtime_packages", tool)
         self.assertEqual(tool["recipe"], "recipes/cfg-tool/install.sh")
+
+    def test_verify_timeout_zero_disables_the_limit(self):
+        with patch.dict(os.environ, {"VERIFY_TIMEOUT": "0"}):
+            self.assertEqual(build.verify_timeout(), 0)
+            context = self.path / "open"
+            context.mkdir()
+            build.prepare_context(context, self.lock, self.registry, self.environment)
+        script = (context / "verify-core.sh").read_text()
+        self.assertNotIn("timeout ", script)
+        self.assertIn("nmap --version", script)
+
+    def test_verify_timeout_is_validated(self):
+        self.assertEqual(build.verify_timeout(120), 120)
+        self.assertEqual(build.verify_timeout(0), 0)
+        with self.assertRaisesRegex(ValueError, "verify timeout"):
+            build.verify_timeout("soon")
+        with self.assertRaisesRegex(ValueError, "verify timeout"):
+            build.verify_timeout(-1)
+
+    def test_wordlist_set_controls_installed_dictionaries(self):
+        self.assertEqual(build.wordlists("basic"), "basic")
+        for name, choice, expected in (("full", "full", True), ("none", "none", False)):
+            context = self.path / name
+            context.mkdir()
+            build.prepare_context(context, self.lock, self.registry, self.environment, choice)
+            self.assertEqual("seclists" in (context / "runtime-packages").read_text(), expected)
+        with self.assertRaisesRegex(ValueError, "wordlists"):
+            build.wordlists("huge")
+
+    def test_apt_mirror_is_normalised_and_validated(self):
+        self.assertEqual(build.apt_mirror(""), "")
+        self.assertEqual(build.apt_mirror("http://mirror.example/kali"), "http://mirror.example/kali/")
+        with self.assertRaisesRegex(ValueError, "APT mirror"):
+            build.apt_mirror("ftp://example.org/kali")
+        with self.assertRaisesRegex(ValueError, "APT mirror"):
+            build.apt_mirror("http://example.org/kali|evil")
 
     def test_python_env_switch_overrides_declared_runtimes(self):
         declared_conda = {"tool_id": "a", "runtime_type": "conda", "python": "3.11"}

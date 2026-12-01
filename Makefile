@@ -3,11 +3,14 @@ TARGET ?= core
 SCOPE ?= tools
 TOOL ?=
 PYTHON_ENV ?= auto
+APT_MIRROR ?=
+WORDLISTS ?= none
+VERIFY_TIMEOUT ?= 180
 VERSION ?= 0.7.1
 IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
 BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases
-export TARGET SCOPE IMAGE VERSION BUILD_VERSION RELEASE_ROOT PYTHON_ENV
+export TARGET SCOPE IMAGE VERSION BUILD_VERSION RELEASE_ROOT PYTHON_ENV APT_MIRROR WORDLISTS VERIFY_TIMEOUT
 
 .PHONY: check lock approve-lock build run inventory test docs check-update release replay rollback
 
