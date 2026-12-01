@@ -1,6 +1,6 @@
 # Kali Tool Images
 
-v0.7.1 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python、共享 Conda 和常用命令行工具。渗透测试工具从注册表安装，各自在工具锁中记录制品。
+当前版本 0.7.1，面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python、共享 Conda 和常用命令行工具。渗透测试工具从注册表安装，各自在工具锁中记录制品。版本历史与各版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 | 类别 | 数量 | 代表工具 |
 | --- | --- | --- |
@@ -70,6 +70,26 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 每个容器首次进入交互式 Bash 或 sh 时会显示一次 `ktools` 使用提示，通过 `sudo -i` 进入 root 时也使用同一显示记录。终端中的 `ktools list`、`search` 和 `verify` 使用表格，`ktools info <工具>` 显示对齐的字段。重定向时，列表和搜索输出 TSV，详情和验证输出 JSON。可用 `--format` 显式选择格式，完整清单使用 `ktools export --json`。
 
 `conda` 使用 `/opt/conda`。按需将自建环境放在可写目录。系统 Python 仍可通过 `/usr/bin/python3` 使用。镜像内的 `ktools list` 和 `ktools verify` 查询及复核渗透测试工具。用 `ktools info --external legacy` 查询预留的外部运行接口，默认返回 `not_configured`。
+
+## 版本与镜像标签
+
+镜像标签为 `kali-tool-images:core-<版本>`，版本号取自 `Makefile` 的 `VERSION`。不同版本的标签相互独立、可同时存在，构建新版本不会覆盖旧版本：
+
+```sh
+make build VERSION=0.7.2                       # 产出 kali-tool-images:core-0.7.2
+docker images --filter reference='kali-tool-images*'
+docker rmi kali-tool-images:core-0.7.1          # 需要腾出空间时手动删除旧版本
+```
+
+正式发布把通过校验的镜像归档到 `releases/<版本>/`，并更新 `releases/stable.json`：
+
+| 命令 | 作用 |
+| --- | --- |
+| `make release VERSION=0.7.2` | 归档当前构建，校验后切换稳定版本 |
+| `make replay VERSION=0.7.1` | 从归档恢复镜像，不切换稳定版本 |
+| `make rollback VERSION=0.7.0` | 从归档恢复镜像并切回该稳定版本 |
+
+`BUILD_VERSION` 用于发布版本与镜像标签版本不一致的场景，例如 `make release VERSION=0.7.2 BUILD_VERSION=0.7.1` 会以 0.7.2 记录发布，归档镜像仍命名为 `core-0.7.1`。发布要求仓库干净且两份锁已审核提交；归档目录包含 `image.tar`、`tools.json`、`build.json`、`TOOLS.md` 与 `release.json`，镜像归档文件不入库。本地删除旧标签后，用 `make replay VERSION=<版本>` 即可从归档恢复。
 
 ## 构建开关
 
