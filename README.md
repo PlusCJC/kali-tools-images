@@ -2,20 +2,7 @@
 
 当前版本 0.7.1，面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python、共享 Conda 和常用命令行工具。渗透测试工具从注册表安装，各自在工具锁中记录制品。版本历史与各版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
-| 类别 | 数量 | 代表工具 |
-| --- | --- | --- |
-| web | 32 | sqlmap、commix、ffuf、gobuster、httpx、katana、nuclei、nikto |
-| dns | 10 | Amass、Subfinder、theHarvester、DNSRecon |
-| network | 7 | Nmap、Masscan、RustScan、Naabu |
-| windows | 6 | NetExec、Impacket、Responder、SMBMap |
-| password | 5 | Hydra、Medusa、Hashcat、John |
-| cms | 3 | WPScan、JoomScan、CMSeeK |
-| tls | 3 | testssl.sh、SSLyze、sslscan |
-| traffic | 2 | tcpdump、TShark |
-| forensics | 1 | Binwalk |
-| exploit | 1 | ExploitDB（命令入口 searchsploit） |
-
-共 70 个命令行工具，完整清单见下文"工具清单"一节；运行时可用 `ktools list`、`ktools search <词>` 或 `make docs` 生成带版本的清单。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
+Core 共 70 个命令行工具，分十类：web 32、dns 10、network 7、windows 6、password 5、cms 3、tls 3、traffic 2、forensics 1、exploit 1，完整名称见[工具清单](#工具清单)一节。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值，数量与名称以 `config/tools.yaml` 为准。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
 
 Web 爆破字典默认**不安装**，避免镜像被字典占去近 1 GB；需要时由使用者在容器内自行下载。容器启动提示的 `wordlists` 一行显示当前状态，未安装时直接给出两条下载命令。`ktools dictionaries` 输出同样的状态、下载命令、常用字典路径和 `ffuf` 示例，重定向时输出 JSON：
 
@@ -40,7 +27,7 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 - **tls（3）**：sslscan、SSLyze、testssl.sh
 - **traffic（2）**：tcpdump、TShark
 - **forensics（1）**：Binwalk
-- **exploit（1）**：ExploitDB
+- **exploit（1）**：ExploitDB（命令入口 `searchsploit`）
 
 `ktools list` 输出工具 ID、版本与分类，`ktools info <工具>` 给出入口、来源、环境与描述，`ktools search <词>` 在 ID、名称、分类和描述中查找。
 
@@ -113,17 +100,20 @@ docker rmi kali-tool-images:core-0.7.1          # 需要腾出空间时手动删
 | 变量 | 取值 | 作用 |
 | --- | --- | --- |
 | `TARGET` | `core` | 构建目标，目前只有 Core |
-| `VERSION` / `IMAGE` | 版本号 | 输出镜像标签 |
+| `VERSION` | 版本号，默认 `0.7.1` | 构建与发布版本，决定镜像标签 |
+| `IMAGE` | 完整镜像名 | 覆盖输出标签，默认 `kali-tool-images:$(TARGET)-$(VERSION)` |
+| `BUILD_VERSION` | 版本号，默认同 `VERSION` | 发布时单独指定归档镜像的标签版本 |
+| `RELEASE_ROOT` | 目录，默认 `releases` | 发布归档的根目录 |
 | `SCOPE` | `tools`、`environment` | `make lock` 与 `make approve-lock` 的作用范围 |
 | `TOOL` | 工具 ID | 只重新解析指定工具，可重复传入 |
 | `PYTHON_ENV` | `auto`、`venv`、`conda` | 覆盖所有工具的 Python 环境实现 |
 | `WORDLISTS` | `none`（默认）、`basic`、`full` | 是否安装爆破字典及其规模 |
-| `APT_MIRROR` | Kali 源地址 | 替换构建期 apt 源，默认 `http://kali.download/kali/` |
+| `APT_MIRROR` | Kali 源地址 | 替换构建期 apt 源；留空时安装脚本回退到 `http://kali.download/kali/` |
 | `VERIFY_TIMEOUT` | 秒数，默认 `180` | 单条工具校验的时间上限，`0` 表示不限 |
 
 `PYTHON_ENV` 用于同一份配置在不同环境构建：没有 conda-forge 可用时执行 `make build PYTHON_ENV=venv`，全部改用系统 Python；需要统一隔离环境时用 `conda`。选择结果写入 `build.json` 的 `python_env` 字段，`make release` 会按同一变量重新计算构建摘要，发布时必须保持相同取值。
 
-`WORDLISTS`、`APT_MIRROR` 与 `VERIFY_TIMEOUT` 同样写入 `build.json`，便于回溯当次镜像的构建条件。默认值偏向"构建更容易成功"：字典不装、校验给到 180 秒。
+`WORDLISTS` 与 `APT_MIRROR` 写入 `build.json` 的 `wordlists`、`apt_mirror` 字段，便于回溯当次镜像的构建条件；`VERIFY_TIMEOUT` 只作用于构建期校验，不进入构建记录。默认值偏向"构建更容易成功"：字典不装、校验给到 180 秒。
 
 ## 调整工具描述
 

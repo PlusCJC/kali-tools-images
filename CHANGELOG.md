@@ -21,7 +21,7 @@
 - 工具锁改为增量生成，未变化的工具不重新下载或查询索引；安装阶段复用 BuildKit 缓存并逐项核对 SHA-256。
 - recipe 目录整体进入构建上下文，安装阶段允许 recipe 联网准备依赖，验收阶段保持断网。
 - Conda 由固定环境改为可选运行时，新增 `PYTHON_ENV` 全局开关在 `venv`、`conda`、`auto` 之间统一切换。
-- 新增 `WORDLISTS`、`APT_MIRROR`、`VERIFY_TIMEOUT` 构建开关，字典默认不安装，镜像源与单条校验超时可按需覆盖，三者均写入 `build.json`。
+- 新增 `WORDLISTS`、`APT_MIRROR`、`VERIFY_TIMEOUT` 构建开关，字典默认不安装，镜像源与单条校验超时可按需覆盖；字典与镜像源写入 `build.json`，校验超时只作用于构建期校验。
 - 字典改为默认不内置：容器登录提示在未安装时直接给出 `apt-get install seclists` 与 `git clone SecLists` 命令，新增 `ktools dictionaries` 输出状态、下载命令、常用字典路径与 `ffuf` 示例，重定向时输出 JSON。
 
 ## 0.7.1 — 2026-11-25
