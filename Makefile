@@ -1,3 +1,6 @@
+# Local overrides from .env (ignored by Git); command-line values still win.
+-include .env
+
 PYTHON ?= python3
 TARGET ?= core
 SCOPE ?= tools

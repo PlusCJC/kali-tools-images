@@ -105,19 +105,26 @@ make run
 - 更换 Kali 基线用 `make lock SCOPE=environment`；共享 Miniforge 的变更随工具锁一起审核，见"两份锁"。
 - 构建通过后镜像内的 `ktools verify` 可随时复核入口与版本，`make inventory` 导出实测清单。
 
-上面的命令都用默认值。开关是 `make` 变量，直接跟在命令后覆盖，Makefile 会把它们作为环境变量传给管理脚本：
+上面的命令都用默认值。开关都是 `make` 变量，可以任意组合同时传入，Makefile 会把它们作为环境变量交给管理脚本：
 
 ```sh
-make check PYTHON_ENV=venv                     # 按 venv 方案校验锁
-make build WORDLISTS=basic                     # 镜像内置 wordlists（rockyou 与 dirb 字典）
-make build WORDLISTS=full VERIFY_TIMEOUT=0     # 追加 seclists，构建期校验不设超时
-make build APT_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/kali/
-make build VERSION=0.7.2                       # 产出 core-0.7.2，不动旧标签
-make lock SCOPE=environment                    # 只刷新 Kali 基线
-make lock TOOL=nmap                            # 只重解析指定工具
+make build WORDLISTS=full VERIFY_TIMEOUT=0 PYTHON_ENV=venv \
+           APT_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/kali/ VERSION=0.7.2
+make check PYTHON_ENV=venv
+make lock SCOPE=environment
+make lock TOOL=nmap
 ```
 
-`WORDLISTS`、`APT_MIRROR`、`PYTHON_ENV` 写入 `build.json`；`VERIFY_TIMEOUT` 只影响构建期校验。`make release` 必须沿用构建时的 `PYTHON_ENV`，否则摘要不匹配。完整取值与默认值见"构建开关"。
+需要长期固定一组取值时，把开关写进仓库根目录的 `.env`，从模板复制即可：
+
+```sh
+cp .env.example .env      # .env 已被 .gitignore 忽略
+# 编辑后，所有 make 命令都使用这组值
+make build
+make build WORDLISTS=none        # 命令行临时覆盖 .env 的取值
+```
+
+优先级为命令行 > `.env` > Makefile 默认值。`WORDLISTS`、`APT_MIRROR`、`PYTHON_ENV` 写入 `build.json`；`VERIFY_TIMEOUT` 只影响构建期校验。`make release` 必须沿用构建时的 `PYTHON_ENV`，否则摘要不匹配。完整取值与默认值见"构建开关"。
 
 ## 版本与镜像标签
 
@@ -171,6 +178,8 @@ make uninstall UNINSTALL_ARGS="--with-cache"  # 同时清理共享 BuildKit 缓�
 `PYTHON_ENV` 用于同一份配置在不同环境构建：没有 conda-forge 可用时执行 `make build PYTHON_ENV=venv`，全部改用系统 Python；需要统一隔离环境时用 `conda`。选择结果写入 `build.json` 的 `python_env` 字段，`make release` 会按同一变量重新计算构建摘要，发布时必须保持相同取值。
 
 `WORDLISTS` 与 `APT_MIRROR` 写入 `build.json` 的 `wordlists`、`apt_mirror` 字段，便于回溯当次镜像的构建条件；`VERIFY_TIMEOUT` 只作用于构建期校验，不进入构建记录。默认值偏向"构建更容易成功"：字典不装、校验给到 180 秒。
+
+表内开关可以任意组合，也可以写进 `.env` 集中维护，见"新环境从零构建"。
 
 ## 调整工具描述
 

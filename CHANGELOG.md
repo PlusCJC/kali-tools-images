@@ -26,6 +26,7 @@
 - 工具锁与镜像尚未按 70 个工具的配置刷新：`locks/tools.lock.json` 与 `core-0.7.1` 仍是最初十个工具，需要重新执行 `make lock`、`make approve-lock` 并重建镜像。
 - 两份锁按职责拆分：`locks/environment.lock.json` 升到 schema v2，只记录 Kali 基线 Digest 与平台；共享 Miniforge 安装器并入 `locks/tools.lock.json`（schema v3），随工具一起审核，共享运行时升级不再牵动 Kali 基线。
 - 新增 `make uninstall`：删除本项目容器与 `kali-tool-images:*` 镜像，可选 `--with-local` 清理本地构建产物、`--with-cache` 清理共享 BuildKit 缓存；README 补充新环境从零构建与卸载说明。
+- 构建开关支持集中配置：新增 `.env.example`，复制为 `.env` 后所有 `make` 命令共用一组取值，命令行传入的同名变量仍可临时覆盖。
 
 ## 0.7.1 — 2026-11-25
 
