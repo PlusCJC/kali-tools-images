@@ -10,9 +10,10 @@ VERSION ?= 0.7.1
 IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
 BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases
+UNINSTALL_ARGS ?=
 export TARGET SCOPE IMAGE VERSION BUILD_VERSION RELEASE_ROOT PYTHON_ENV APT_MIRROR WORDLISTS VERIFY_TIMEOUT
 
-.PHONY: check lock approve-lock build run inventory test docs check-update release replay rollback
+.PHONY: check lock approve-lock build run inventory test docs check-update release replay rollback uninstall
 
 check:
 	$(PYTHON) -m manager.build check --target "$$TARGET" --python-env "$$PYTHON_ENV"
@@ -49,3 +50,6 @@ replay:
 
 rollback:
 	$(PYTHON) -m manager.release rollback --version "$$VERSION" --root "$$RELEASE_ROOT"
+
+uninstall:
+	$(PYTHON) -m manager.cleanup $(UNINSTALL_ARGS)

@@ -79,6 +79,32 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 
 `conda` 使用 `/opt/conda`。按需将自建环境放在可写目录。系统 Python 仍可通过 `/usr/bin/python3` 使用。镜像内的 `ktools list` 和 `ktools verify` 查询及复核渗透测试工具。用 `ktools info --external legacy` 查询预留的外部运行接口，默认返回 `not_configured`。
 
+## 新环境从零构建
+
+新机器上的完整流程。前置条件：x86_64 Linux 主机、Docker 24+ 与 Buildx、`git`、Python 3.10+。
+
+```sh
+git clone git@github.com:PlusCJC/kali-tools-images.git   # 已配置 SSH key
+# 也可用 https://github.com/PlusCJC/kali-tools-images.git
+cd kali-tools-images
+docker buildx version
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+
+make check                                # 校验配置与两份锁
+make lock                                 # 解析工具版本，写出 tools.lock.candidate.json
+git --no-pager diff -- locks/             # 审核候选锁
+make approve-lock
+make check
+make build                                # 产出 kali-tool-images:core-0.7.1
+make run
+```
+
+- 首次构建会拉取 `kalilinux/kali-last-release`（约 190MB），`make lock` 需要联网查询 APT 索引，耗时取决于包数量与镜像源。
+- 仓库当前工具锁只覆盖 10 个工具，`make check` 会在工具锁一项报 `lock does not match the selected tools`；先完成 `make lock` 与 `make approve-lock` 才能构建全部 70 个工具。
+- 更换 Kali 基线用 `make lock SCOPE=environment`；共享 Miniforge 的变更随工具锁一起审核，见"两份锁"。
+- 构建通过后镜像内的 `ktools verify` 可随时复核入口与版本，`make inventory` 导出实测清单。
+
 ## 版本与镜像标签
 
 镜像标签为 `kali-tool-images:core-<版本>`，版本号取自 `Makefile` 的 `VERSION`。不同版本的标签相互独立、可同时存在，构建新版本不会覆盖旧版本：
@@ -98,6 +124,19 @@ docker rmi kali-tool-images:core-0.7.1          # 需要腾出空间时手动删
 | `make rollback VERSION=0.7.0` | 从归档恢复镜像并切回该稳定版本 |
 
 `BUILD_VERSION` 用于发布版本与镜像标签版本不一致的场景，例如 `make release VERSION=0.7.2 BUILD_VERSION=0.7.1` 会以 0.7.2 记录发布，归档镜像仍命名为 `core-0.7.1`。发布要求仓库干净且两份锁已审核提交；归档目录包含 `image.tar`、`tools.json`、`build.json`、`TOOLS.md` 与 `release.json`，镜像归档文件不入库。本地删除旧标签后，用 `make replay VERSION=<版本>` 即可从归档恢复。
+
+## 卸载
+
+`make uninstall` 删除本项目产生的容器与镜像（`kali-tool-images:*`，含残留的 `candidate-*`），其他项目的镜像与 `kalilinux/*` 基础镜像不受影响：
+
+```sh
+make uninstall                                # 删除容器与镜像
+make uninstall UNINSTALL_ARGS="--dry-run"     # 只列出将删除的内容
+make uninstall UNINSTALL_ARGS="--with-local"  # 同时删除 releases/、inventory/、docs/TOOLS.md 与候选锁
+make uninstall UNINSTALL_ARGS="--with-cache"  # 同时清理共享 BuildKit 缓存
+```
+
+`--with-local` 只删除可重新生成的本地产物，`config/tools.yaml` 与两份正式锁不受影响。`--with-cache` 执行 `docker builder prune`，会清掉本机所有项目的构建缓存，重建时需要重新下载 deb 包与 conda 包，建议只在本机缓存需要腾空间时使用。
 
 ## 构建开关
 
