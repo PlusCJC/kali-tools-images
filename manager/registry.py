@@ -13,17 +13,18 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config/tools.yaml"
 PLATFORM = "linux/amd64"
-BUILD_FILES = (
-    "Dockerfile", "docker/install-core.sh", "docker/install-recipes.sh",
-    "docker/install-conda.sh", "docker/ktools-welcome.sh", "manager/registry.py", "manager/build.py",
-    "docker/sudoers-kali", "manager/sources.py", "manager/inventory.py",
-)
+BUILD_DIRECTORIES = ("docker", "manager")
 IMAGE_REF = r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:@sha256:[0-9a-f]{64})?"
 APT_PACKAGE = r"[a-z0-9][a-z0-9+.-]+"
 VERSION = r"[0-9][a-zA-Z0-9.+:~\-]*"
 SHA256 = r"[0-9a-f]{64}"
 GIT_COMMIT = r"[0-9a-f]{40}"
 LIFECYCLES = {"active", "experimental", "legacy", "deprecated", "archived"}
+# Coarse categories keep ktools list --category usable as the registry grows.
+CATEGORIES = (
+    "cms", "dns", "exploit", "forensics", "network",
+    "password", "tls", "traffic", "web", "windows",
+)
 
 
 class Registry(NamedTuple):
@@ -91,6 +92,8 @@ def normalize_tool(tool, tool_id, lifecycle, location):
     for field in ("name", "category", "description"):
         if field in tool and not isinstance(tool[field], str):
             raise ValueError(f"{location}.{field}: expected a string")
+    if "category" in tool and tool["category"] not in CATEGORIES:
+        raise ValueError(f"{location}.category: expected one of {', '.join(CATEGORIES)}")
 
     normalized = {
         "source_type": source.get("type"),
@@ -224,8 +227,18 @@ def load_registry(path=CONFIG, target="core"):
     )
 
 
+def build_files():
+    """List build inputs by directory so a new Docker or manager file cannot be forgotten."""
+    files = {"Dockerfile"}
+    for name in BUILD_DIRECTORIES:
+        for path in (ROOT / name).rglob("*"):
+            if path.is_file() and path.suffix != ".pyc" and "__pycache__" not in path.parts:
+                files.add(path.relative_to(ROOT).as_posix())
+    return files
+
+
 def input_digest(registry):
-    files = sorted(set(BUILD_FILES) | {tool["recipe"] for tool in registry.tools if "recipe" in tool})
+    files = sorted(build_files() | {tool["recipe"] for tool in registry.tools if "recipe" in tool})
     inputs = {
         "registry": registry._asdict(),
         "files": {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in files},

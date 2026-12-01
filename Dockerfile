@@ -47,6 +47,13 @@ RUN --network=none set -eu; \
         ln -s /usr/lib/nmap/nmap /usr/local/bin/nmap; \
     fi
 
+# Keep one dictionary path that CLI fuzzers can reference regardless of packaging.
+RUN --network=none set -eu; \
+    if [ -d /usr/share/seclists ] && [ ! -e /usr/share/wordlists/seclists ]; then \
+        mkdir -p /usr/share/wordlists; \
+        ln -s /usr/share/seclists /usr/share/wordlists/seclists; \
+    fi
+
 ENV HOME=/opt/kali-pentest/home/tool
 USER kali:kali
 WORKDIR /workspace

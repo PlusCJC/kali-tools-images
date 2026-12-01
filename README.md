@@ -2,13 +2,22 @@
 
 v0.7.1 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `kali-last-release`，提供系统 Python、共享 Conda 和常用命令行工具。渗透测试工具从注册表安装，各自在工具锁中记录制品。
 
-| 类别 | Core 工具 |
-| --- | --- |
-| 网络探测和 DNS 检查 | Nmap、DNSRecon |
-| Web 指纹和资源发现 | WhatWeb、Gobuster、ffuf |
-| Web 检测 | Nuclei、Nikto |
-| TLS 检查 | sslscan |
-| 流量分析 | tcpdump、TShark |
+| 类别 | 数量 | 代表工具 |
+| --- | --- | --- |
+| web | 32 | sqlmap、commix、ffuf、gobuster、httpx、katana、nuclei、nikto |
+| dns | 10 | Amass、Subfinder、theHarvester、DNSRecon |
+| network | 7 | Nmap、Masscan、RustScan、Naabu |
+| windows | 6 | NetExec、Impacket、Responder、SMBMap |
+| password | 5 | Hydra、Medusa、Hashcat、John |
+| cms | 3 | WPScan、JoomScan、CMSeeK |
+| tls | 3 | testssl.sh、SSLyze、sslscan |
+| traffic | 2 | tcpdump、TShark |
+| forensics | 1 | Binwalk |
+| exploit | 1 | ExploitDB（命令入口 searchsploit） |
+
+共 70 个命令行工具，完整清单由 `ktools list`、`ktools search <词>` 或 `make docs` 生成。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
+
+Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclists` 与 `/usr/share/wordlists` 均可用，构建时为前者提供 `/usr/share/wordlists/seclists` 链接。两者合计约增加 1 GB 解压体积；需要精简镜像时，从 `environment.packages` 移除 `seclists` 即可，`feroxbuster` 的默认字典路径随之为空，其余工具需自行指定 `-w`。
 
 ## 两份锁
 
@@ -39,14 +48,18 @@ v0.7.1 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 ## 扩展工具
 
-普通 APT 工具添加一条声明即可。包名和 ID 相同时，可以省略 `source.package`。
+普通 APT 工具添加一条声明即可。包名和 ID 相同时，可以省略 `source.package`。`name` 与 `description` 用于 `ktools info`、`ktools search` 和工具总览。
 
 ```yaml
 - id: nmap
+  name: Nmap
   category: network
+  description: 端口与服务识别，含 NSE 脚本引擎
   source: {type: apt}
   runtime: {entrypoint: [nmap]}
   verify: {type: command, command: [nmap, --version]}
 ```
+
+`category` 必须取自 `CATEGORIES` 的粗粒度取值。`verify` 在构建期以受限网络执行，单条命令超过 60 秒即判定失败；省略 `verify` 时只检查入口存在且可执行，清单中记为 `entrypoint_only`。构建会在跑完全部工具后统一报告失败项，便于一次定位多个问题。
 
 Git 来源需要声明 HTTPS 仓库、跟踪引用及安装 Recipe。Release 来源需要指定 HTTPS 制品地址、版本和 SHA-256。单个可执行文件可直接安装，源码、归档或有特殊安装步骤的工具使用 `recipes/<工具 ID>/install.sh`。管理器在执行安装前验证来源和制品，Recipe 使用 `SOURCE_DIR` 或 `ARTIFACT_PATH` 读取输入，将入口写入 `$INSTALL_PREFIX/bin/<入口名>`。

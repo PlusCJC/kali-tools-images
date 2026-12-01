@@ -23,6 +23,9 @@ from .registry import PLATFORM, ROOT, SHA256, VERSION, input_digest, load_regist
 LOCK = ROOT / "locks/tools.lock.json"
 ENVIRONMENT_LOCK = ROOT / "locks/environment.lock.json"
 ARCH = PLATFORM.split("/")[1]
+# A tool check must never hold the build open; interactive or network-bound
+# commands are cut off and reported instead.
+VERIFY_TIMEOUT = 60
 
 APT_LOOKUP = r"""
 export LC_ALL=C
@@ -310,10 +313,12 @@ def prepare_context(context, lock, registry, environment):
         (context / "verify-core.sh").open("w", encoding="utf-8") as checks,
         (bundle / "plan.tsv").open("w", encoding="utf-8") as plan,
     ):
-        checks.write("set -eu\n/usr/bin/python3 -I -c 'import sys; assert sys.prefix == \"/usr\"'\n")
+        checks.write("set -u\nfailed=0\n")
+        checks.write("report() { printf 'Verification failed: %s (%s)\\n' \"$1\" \"$2\" >&2; failed=1; }\n")
+        checks.write("/usr/bin/python3 -I -c 'import sys; assert sys.prefix == \"/usr\"' || report python3 runtime\n")
         if environment.get("conda") is not None:
             checks.write('conda run --no-capture-output -p /opt/conda python -I -c '
-                         '\'import sys; assert sys.prefix == "/opt/conda"\'\n')
+                         '\'import sys; assert sys.prefix == "/opt/conda"\' || report conda runtime\n')
         for tool in registry.tools:
             tool_id = tool["tool_id"]
             entry = entries[tool_id]
@@ -332,11 +337,18 @@ def prepare_context(context, lock, registry, environment):
                     shutil.copyfile(ROOT / tool["recipe"], destination / "install.sh")
                 fields = [tool_id, source_type, tool["install_type"], tool["entrypoint"][0], python or "-"]
                 plan.write("\t".join(fields) + "\n")
+            quoted_id = shlex.quote(tool_id)
             checks.write(f"printf '%s\\n' {shlex.quote('Checking tool: ' + tool_id)} >&2\n")
-            checks.write(f"entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])})\n")
-            checks.write('[ -f "$entrypoint" ] && [ -x "$entrypoint" ]\n')
+            checks.write(f"if entrypoint=$(command -v -- {shlex.quote(tool['entrypoint'][0])}) "
+                         '&& [ -f "$entrypoint" ] && [ -x "$entrypoint" ]; then\n')
             if tool["verify"]:
-                checks.write(f"command -- {shlex.join(tool['verify'])}\n")
+                checks.write(f"    timeout {VERIFY_TIMEOUT} {shlex.join(tool['verify'])} "
+                             f"|| report {quoted_id} tool\n")
+            else:
+                checks.write("    :\n")
+            checks.write("else\n")
+            checks.write(f"    report {quoted_id} entrypoint\n")
+            checks.write("fi\n")
             record = {
                 "tool_id": tool_id, "source": source, "version": version, "entrypoint": tool["entrypoint"],
                 "verification": "passed" if tool["verify"] else "entrypoint_only",
@@ -349,6 +361,7 @@ def prepare_context(context, lock, registry, environment):
             if python is not None:
                 record["runtime"] = {"type": "python-venv", "environment": f"/opt/kali-pentest/environments/{tool_id}"}
             records.append(record)
+        checks.write('[ "$failed" -eq 0 ] || { printf \'Tool verification failed\\n\' >&2; exit 1; }\n')
     (context / "tools.json").write_text(json_text({
         "kind": "tool-inventory", "schema_version": 2, "target": "core", "platform": PLATFORM,
         "tools": records, "external_runtimes": registry.external_runtimes,
