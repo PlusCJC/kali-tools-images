@@ -83,7 +83,7 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 
 ## 新环境从零构建
 
-新机器上的完整流程。前置条件：x86_64 Linux 主机、Docker 24+ 与 Buildx、`git`、Python 3.10+。
+新机器上的完整流程。前置条件：x86_64 Linux 主机、Docker 24+ 与 Buildx、`git`、Python 3.10+，且当前用户能直接运行 `docker info`（不在 `docker` 组会报 `permission denied ... /var/run/docker.sock`，先执行 `sudo usermod -aG docker "$USER"` 并重新登录）。
 
 ```sh
 git clone git@github.com:PlusCJC/kali-tools-images.git   # 已配置 SSH key
