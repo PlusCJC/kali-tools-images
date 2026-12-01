@@ -53,7 +53,7 @@ def archive_manifest(path, image_id):
 def matching_build(target, image):
     image_id = build.docker("image", "inspect", "--format", "{{.Id}}", image, capture=True).strip()
     matching(image_id, f"sha256:{SHA256}", "image ID")
-    registry = load_registry(target=target)
+    registry = build.apply_python_env(load_registry(target=target), build.python_env())
     expected_lock = build.lock_digest(build.validated_lock(build.LOCK, registry.tools))
     expected_environment = build.lock_digest(build.validated_environment(build.ENVIRONMENT_LOCK, registry))
     expected_inputs = input_digest(registry)

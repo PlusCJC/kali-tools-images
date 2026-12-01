@@ -2,16 +2,17 @@ PYTHON ?= python3
 TARGET ?= core
 SCOPE ?= tools
 TOOL ?=
+PYTHON_ENV ?= auto
 VERSION ?= 0.7.1
 IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
 BUILD_VERSION ?= $(VERSION)
 RELEASE_ROOT ?= releases
-export TARGET SCOPE IMAGE VERSION BUILD_VERSION RELEASE_ROOT
+export TARGET SCOPE IMAGE VERSION BUILD_VERSION RELEASE_ROOT PYTHON_ENV
 
 .PHONY: check lock approve-lock build run inventory test docs check-update release replay rollback
 
 check:
-	$(PYTHON) -m manager.build check --target "$$TARGET"
+	$(PYTHON) -m manager.build check --target "$$TARGET" --python-env "$$PYTHON_ENV"
 
 lock:
 	$(PYTHON) -m manager.build lock --target "$$TARGET" --scope "$$SCOPE" $(if $(TOOL),--tool "$$TOOL")
@@ -20,7 +21,7 @@ approve-lock:
 	$(PYTHON) -m manager.build approve-lock --target "$$TARGET" --scope "$$SCOPE"
 
 build:
-	$(PYTHON) -m manager.build build --target "$$TARGET" --image "$$IMAGE"
+	$(PYTHON) -m manager.build build --target "$$TARGET" --image "$$IMAGE" --python-env "$$PYTHON_ENV"
 
 run:
 	docker run --rm -it --platform linux/amd64 --pull=never "$$IMAGE"

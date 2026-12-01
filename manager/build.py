@@ -4,6 +4,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -29,6 +30,7 @@ VERIFY_TIMEOUT = 60
 # Mirrors the network policy of the recipe stage in the Dockerfile. Recipes may
 # fetch their own dependencies, while the verification stage stays offline.
 INSTALL_NETWORK = "enabled"
+PYTHON_ENVS = ("auto", "venv", "conda")
 
 APT_LOOKUP = r"""
 export LC_ALL=C
@@ -319,6 +321,37 @@ def python_spec(tool):
     return f"{name}:{python}"
 
 
+def python_env(value=None):
+    """Resolve the environment choice from the argument or the PYTHON_ENV variable."""
+    choice = value or os.environ.get("PYTHON_ENV") or "auto"
+    if choice not in PYTHON_ENVS:
+        raise ValueError(f"python env: expected one of {', '.join(PYTHON_ENVS)}")
+    return choice
+
+
+def apply_python_env(registry, choice):
+    """Override declared Python runtimes so one configuration can be built either way."""
+    if choice == "auto":
+        return registry
+    if choice == "conda" and registry.conda_installer is None:
+        raise ValueError("python env: conda requires environment.conda")
+    tools = []
+    for tool in registry.tools:
+        if tool["runtime_type"] not in ("python-venv", "conda"):
+            tools.append(tool)
+            continue
+        tool = dict(tool)
+        python = tool["python"]
+        if choice == "venv":
+            tool["runtime_type"] = "python-venv"
+            tool["runtime_packages"] = [f"python{python}", f"python{python}-venv"]
+        else:
+            tool["runtime_type"] = "conda"
+            tool.pop("runtime_packages", None)
+        tools.append(tool)
+    return registry._replace(tools=tools)
+
+
 def prepare_context(context, lock, registry, environment):
     shutil.copyfile(ROOT / "Dockerfile", context / "Dockerfile")
     for filename in ("install-core.sh", "install-recipes.sh", "install-conda.sh", "ktools-welcome.sh", "sudoers-kali"):
@@ -411,7 +444,7 @@ def run_candidate(image_id, *args, capture=False):
     )
 
 
-def build_image(image, lock, registry, environment):
+def build_image(image, lock, registry, environment, python_env="auto"):
     matching(image, r"[A-Za-z0-9][A-Za-z0-9._/:-]*", "output image tag")
     base = environment["base_image"]
     base_tag = base.split("@", 1)[0]
@@ -442,7 +475,8 @@ def build_image(image, lock, registry, environment):
         write_json(destination / "build.json", {
             "kind": "build-record", "schema_version": 2, "image": image, "image_id": image_id,
             "environment_lock_sha256": lock_digest(environment), "tool_lock_sha256": lock_digest(lock),
-            "build_inputs_sha256": build_inputs, "install_network": INSTALL_NETWORK, "verification": "passed",
+            "build_inputs_sha256": build_inputs, "install_network": INSTALL_NETWORK,
+            "python_env": python_env, "verification": "passed",
         })
         docker("image", "tag", image_id, image)
         print(f"{image} ({image_id})\nInventory: {destination.relative_to(ROOT)}")
@@ -459,9 +493,12 @@ def main():
     parser.add_argument("--tool", action="append", default=[], dest="only", metavar="TOOL_ID",
                         help="re-resolve only these tools")
     parser.add_argument("--image")
+    parser.add_argument("--python-env", choices=PYTHON_ENVS,
+                        help="override declared Python runtimes (default: PYTHON_ENV or auto)")
     args = parser.parse_args()
     try:
-        registry = load_registry(target=args.target)
+        choice = python_env(args.python_env)
+        registry = apply_python_env(load_registry(target=args.target), choice)
         approved = ENVIRONMENT_LOCK if args.scope == "environment" else LOCK
         candidate = approved.with_suffix(".candidate.json")
         if args.action == "lock":
@@ -484,7 +521,7 @@ def main():
         else:
             output = args.image or "kali-tool-images:core-0.7.1"
             environment = validated_environment(ENVIRONMENT_LOCK, registry)
-            build_image(output, validated_lock(LOCK, registry.tools), registry, environment)
+            build_image(output, validated_lock(LOCK, registry.tools), registry, environment, choice)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")
 

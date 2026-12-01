@@ -86,6 +86,31 @@ class CoreTests(unittest.TestCase):
         self.assertNotIn("runtime_packages", tool)
         self.assertEqual(tool["recipe"], "recipes/cfg-tool/install.sh")
 
+    def test_python_env_switch_overrides_declared_runtimes(self):
+        declared_conda = {"tool_id": "a", "runtime_type": "conda", "python": "3.11"}
+        as_venv = build.apply_python_env(registry.Registry("img", [declared_conda], {}, {"version": "1"}), "venv")
+        self.assertEqual(as_venv.tools[0]["runtime_type"], "python-venv")
+        self.assertEqual(as_venv.tools[0]["runtime_packages"], ["python3.11", "python3.11-venv"])
+
+        native = {"tool_id": "b", "runtime_type": "native"}
+        declared_venv = {
+            "tool_id": "c", "runtime_type": "python-venv", "python": "3.13",
+            "runtime_packages": ["python3.13", "python3.13-venv"],
+        }
+        as_conda = build.apply_python_env(
+            registry.Registry("img", [native, declared_venv], {}, {"version": "1"}), "conda",
+        )
+        self.assertEqual(as_conda.tools[0], native)
+        self.assertEqual(as_conda.tools[1]["runtime_type"], "conda")
+        self.assertNotIn("runtime_packages", as_conda.tools[1])
+
+    def test_python_env_choice_rejects_unknown_values_and_missing_installer(self):
+        self.assertEqual(build.python_env("auto"), "auto")
+        with self.assertRaisesRegex(ValueError, "python env"):
+            build.python_env("wheel")
+        with self.assertRaisesRegex(ValueError, "environment.conda"):
+            build.apply_python_env(registry.Registry("img", [], {}, None), "conda")
+
     def test_conda_runtime_requires_a_configured_installer(self):
         self.configure_conda_tool()
         self.config["environment"].pop("conda")

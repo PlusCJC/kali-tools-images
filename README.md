@@ -63,6 +63,18 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 
 `conda` 使用 `/opt/conda`。按需将自建环境放在可写目录。系统 Python 仍可通过 `/usr/bin/python3` 使用。镜像内的 `ktools list` 和 `ktools verify` 查询及复核渗透测试工具。用 `ktools info --external legacy` 查询预留的外部运行接口，默认返回 `not_configured`。
 
+## 构建开关
+
+| 变量 | 取值 | 作用 |
+| --- | --- | --- |
+| `TARGET` | `core` | 构建目标，目前只有 Core |
+| `VERSION` / `IMAGE` | 版本号 | 输出镜像标签 |
+| `SCOPE` | `tools`、`environment` | `make lock` 与 `make approve-lock` 的作用范围 |
+| `TOOL` | 工具 ID | 只重新解析指定工具，可重复传入 |
+| `PYTHON_ENV` | `auto`、`venv`、`conda` | 覆盖所有工具的 Python 环境实现 |
+
+`PYTHON_ENV` 用于同一份配置在不同环境构建：没有 conda-forge 可用时执行 `make build PYTHON_ENV=venv`，全部改用系统 Python；需要统一隔离环境时用 `conda`。选择结果写入 `build.json` 的 `python_env` 字段，`make release` 会按同一变量重新计算构建摘要，发布时必须保持相同取值。
+
 ## 调整工具描述
 
 `name` 与 `description` 的正式值保存在 `config/tools.yaml`。它们不进入工具锁，改动后直接 `make build` 即可，不需要重新执行 `make lock`，前面的镜像层全部命中缓存。
