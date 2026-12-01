@@ -53,7 +53,7 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 构建完成后还要临时改文字时，用 `ktools describe`，覆盖写入 `~/.config/ktools/overrides.json`，镜像内清单保持只读：
 
 ```sh
-ktools describe nmap "端口与服务识别"
+ktools describe nmap "Port and service discovery with the NSE script engine"
 ktools describe nmap --clear
 ktools describe --list > /workspace/desc.tsv   # 编辑后回灌
 ktools describe --import-file /workspace/desc.tsv
@@ -69,11 +69,13 @@ ktools describe --import-file /workspace/desc.tsv
 - id: nmap
   name: Nmap
   category: network
-  description: 端口与服务识别，含 NSE 脚本引擎
+  description: Port and service discovery with the NSE script engine
   source: {type: apt}
   runtime: {entrypoint: [nmap]}
   verify: {type: command, command: [nmap, --version]}
 ```
+
+`name` 使用工具官方写法，`description` 统一英文、名词短语开头、首字母大写、不加句号，与已有条目保持同一句式。
 
 `category` 必须取自 `CATEGORIES` 的粗粒度取值。`verify` 在构建期以受限网络执行，单条命令超过 60 秒即判定失败；省略 `verify` 时只检查入口存在且可执行，清单中记为 `entrypoint_only`。构建会在跑完全部工具后统一报告失败项，便于一次定位多个问题。
 

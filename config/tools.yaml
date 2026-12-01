@@ -65,481 +65,481 @@ tools:
   - id: altdns
     name: AltDNS
     category: dns
-    description: 按排列组合生成子域名变体，发现未公开的命名
+    description: Subdomain permutation to uncover naming variants
     source: {type: apt}
     runtime: {entrypoint: [altdns]}
     verify: {type: command, command: [altdns, -h]}
   - id: amass
     name: Amass
     category: dns
-    description: 被动与主动结合的子域名枚举和资产测绘
+    description: Subdomain enumeration and asset mapping from passive and active sources
     source: {type: apt}
     runtime: {entrypoint: [amass]}
     verify: {type: command, command: [amass, -version]}
   - id: arjun
     name: Arjun
     category: web
-    description: 发现 URL 与表单中隐藏的 HTTP 参数
+    description: Hidden HTTP parameter discovery for URLs and forms
     source: {type: apt}
     runtime: {entrypoint: [arjun]}
     verify: {type: command, command: [arjun, -h]}
   - id: arp-scan
     name: ARP Scan
     category: network
-    description: 二层 ARP 扫描，识别同网段主机与网卡厂商
+    description: Layer-2 ARP sweep for hosts and network card vendors
     source: {type: apt}
     runtime: {entrypoint: [arp-scan]}
     verify: {type: command, command: [arp-scan, --version]}
   - id: bettercap
     name: bettercap
     category: web
-    description: 中间人框架，支持 HTTP 代理、内容注入与凭据截获
+    description: MITM framework for HTTP proxying, injection, and credential capture
     source: {type: apt}
     runtime: {entrypoint: [bettercap]}
     verify: {type: command, command: [bettercap, -version]}
   - id: binwalk
     name: Binwalk
     category: forensics
-    description: 固件与文件镜像的组成识别和提取
+    description: Firmware and image composition analysis and extraction
     source: {type: apt}
     runtime: {entrypoint: [binwalk]}
     verify: {type: command, command: [binwalk, --help]}
   - id: cmseek
     name: CMSeeK
     category: cms
-    description: 识别 CMS 类型并检查对应漏洞与敏感文件
+    description: CMS detection with targeted vulnerability and file checks
     source: {type: apt}
     runtime: {entrypoint: [cmseek]}
     verify: {type: command, command: [cmseek, --help]}
   - id: commix
     name: Commix
     category: web
-    description: 命令注入漏洞的检测与利用
+    description: Command injection detection and exploitation
     source: {type: apt}
     runtime: {entrypoint: [commix]}
     verify: {type: command, command: [commix, --version]}
   - id: dalfox
     name: Dalfox
     category: web
-    description: 面向 URL 的 XSS 扫描，支持 DOM 与盲打验证
+    description: URL-driven XSS scanning with DOM and blind verification
     source: {type: apt}
     runtime: {entrypoint: [dalfox]}
     verify: {type: command, command: [dalfox, version]}
   - id: dirb
     name: DIRB
     category: web
-    description: 基于字典的 Web 目录与文件枚举
+    description: Dictionary-based web directory and file enumeration
     source: {type: apt}
     runtime: {entrypoint: [dirb]}
     verify: {type: command, command: [dirb]}
   - id: dirsearch
     name: dirsearch
     category: web
-    description: 多线程目录扫描，内置后缀与响应过滤规则
+    description: Multi-threaded web path brute forcing with response filtering
     source: {type: apt}
     runtime: {entrypoint: [dirsearch]}
     verify: {type: command, command: [dirsearch, --version]}
   - id: dnsenum
     name: DNSEnum
     category: dns
-    description: DNS 记录枚举、区域传送尝试与子域名爆破
+    description: DNS record enumeration, zone transfer attempts, and subdomain brute forcing
     source: {type: apt}
     runtime: {entrypoint: [dnsenum]}
   - id: dnsrecon
     name: DNSRecon
     category: dns
-    description: 标准与非标准 DNS 记录枚举和区域传送检测
+    description: Standard and non-standard DNS record enumeration
     source: {type: apt}
     runtime: {entrypoint: [dnsrecon]}
     verify: {type: command, command: [dnsrecon, --version]}
   - id: dnsx
     name: dnsx
     category: dns
-    description: 批量 DNS 解析与探测，常与子域名结果串联
+    description: Bulk DNS resolution and probing for prepared host lists
     source: {type: apt}
     runtime: {entrypoint: [dnsx]}
     verify: {type: command, command: [dnsx, -version]}
   - id: enum4linux-ng
     name: Enum4linux-ng
     category: windows
-    description: 通过 SMB 与 RPC 枚举 Windows 域和主机信息
+    description: Windows information gathering over SMB and RPC
     source: {type: apt}
     runtime: {entrypoint: [enum4linux-ng]}
     verify: {type: command, command: [enum4linux-ng, -h]}
   - id: exploitdb
     name: ExploitDB
     category: exploit
-    description: 本地漏洞库检索，命令入口为 searchsploit
+    description: Local exploit database search through searchsploit
     source: {type: apt}
     runtime: {entrypoint: [searchsploit]}
     verify: {type: command, command: [searchsploit, -h]}
   - id: feroxbuster
     name: Feroxbuster
     category: web
-    description: 递归式内容发现，自动跟随发现的目录层级
+    description: Recursive content discovery that follows new directories
     source: {type: apt}
     runtime: {entrypoint: [feroxbuster]}
     verify: {type: command, command: [feroxbuster, --version]}
   - id: ffuf
     name: ffuf
     category: web
-    description: 高速 Web 模糊测试，用于目录、参数和虚拟主机
+    description: High-speed web fuzzing for paths, parameters, and virtual hosts
     source: {type: apt}
     runtime: {entrypoint: [ffuf]}
     verify: {type: command, command: [ffuf, -V]}
   - id: fierce
     name: Fierce
     category: dns
-    description: 域名与邻近网段的 DNS 侦察
+    description: DNS reconnaissance for domains and neighbouring networks
     source: {type: apt}
     runtime: {entrypoint: [fierce]}
     verify: {type: command, command: [fierce, -h]}
   - id: gitleaks
     name: Gitleaks
     category: web
-    description: 从仓库历史与文件中检测硬编码密钥
+    description: Hardcoded secret detection across repository history
     source: {type: apt}
     runtime: {entrypoint: [gitleaks]}
     verify: {type: command, command: [gitleaks, version]}
   - id: gospider
     name: Gospider
     category: web
-    description: 爬取站点并收集链接、JS 与表单入口
+    description: Web crawling that collects links, scripts, and forms
     source: {type: apt}
     runtime: {entrypoint: [gospider]}
     verify: {type: command, command: [gospider, --version]}
   - id: gobuster
     name: Gobuster
     category: web
-    description: 目录、DNS 与虚拟主机枚举
+    description: Directory, DNS, and virtual host enumeration
     source: {type: apt}
     runtime: {entrypoint: [gobuster]}
     verify: {type: command, command: [gobuster, --version]}
   - id: hakrawler
     name: Hakrawler
     category: web
-    description: 快速爬取页面并输出去重后的 URL 与 JS 资源
+    description: Fast crawling that extracts URLs and script sources
     source: {type: apt}
     runtime: {entrypoint: [hakrawler]}
     verify: {type: command, command: [hakrawler, -h]}
   - id: hashcat
     name: Hashcat
     category: password
-    description: 离线哈希破解，支持 GPU 与多种攻击模式
+    description: Offline hash cracking with GPU and multiple attack modes
     source: {type: apt}
     runtime: {entrypoint: [hashcat]}
     verify: {type: command, command: [hashcat, --version]}
   - id: hping3
     name: hping3
     category: network
-    description: 可定制报文构造，用于探测与防火墙规则测试
+    description: Custom packet crafting for probing and firewall testing
     source: {type: apt}
     runtime: {entrypoint: [hping3]}
     verify: {type: command, command: [hping3, --version]}
   - id: httpie
     name: HTTPie
     category: web
-    description: 面向接口调试的命令行 HTTP 客户端
+    description: Command-line HTTP client for API and request testing
     source: {type: apt}
     runtime: {entrypoint: [http]}
     verify: {type: command, command: [http, --version]}
   - id: httprobe
     name: httprobe
     category: web
-    description: 从域名列表探测可用的 HTTP 与 HTTPS 服务
+    description: Live HTTP and HTTPS service probing from host lists
     source: {type: apt}
     runtime: {entrypoint: [httprobe]}
     verify: {type: command, command: [httprobe, -h]}
   - id: httpx
     name: httpx
     category: web
-    description: 批量 HTTP 探测，输出状态码、标题、指纹与技术栈
+    description: Bulk HTTP probing for status, title, TLS, and technology stack
     source: {type: apt, package: httpx-toolkit}
     runtime: {entrypoint: [httpx]}
     verify: {type: command, command: [httpx, -version]}
   - id: hydra
     name: Hydra
     category: password
-    description: 在线口令爆破，覆盖常见远程登录协议
+    description: Online password brute forcing across common protocols
     source: {type: apt}
     runtime: {entrypoint: [hydra]}
     verify: {type: command, command: [hydra, -h]}
   - id: impacket-scripts
     name: Impacket
     category: windows
-    description: Windows 协议工具集，覆盖 SMB、LDAP 与 Kerberos 等
+    description: Windows protocol toolkit covering SMB, LDAP, and Kerberos
     source: {type: apt}
     runtime: {entrypoint: [impacket-smbserver]}
     verify: {type: command, command: [impacket-smbserver, -h]}
   - id: john
     name: John the Ripper
     category: password
-    description: 哈希与口令破解，Kali 提供 Jumbo 版本
+    description: Password hash cracking with the Jumbo rule engine
     source: {type: apt}
     runtime: {entrypoint: [john]}
     verify: {type: command, command: [john, --list=build-info]}
   - id: joomscan
     name: JoomScan
     category: cms
-    description: Joomla 版本识别与组件漏洞检测
+    description: Joomla version detection and component vulnerability checks
     source: {type: apt}
     runtime: {entrypoint: [joomscan]}
     verify: {type: command, command: [joomscan, --help]}
   - id: katana
     name: Katana
     category: web
-    description: 支持 JS 解析与表单填充的下一代爬虫
+    description: Crawler with JavaScript parsing and form filling
     source: {type: apt}
     runtime: {entrypoint: [katana]}
     verify: {type: command, command: [katana, -version]}
   - id: masscan
     name: Masscan
     category: network
-    description: 互联网级端口扫描，适合大网段快速普查
+    description: Internet-scale port scanning for large address ranges
     source: {type: apt}
     runtime: {entrypoint: [masscan]}
     verify: {type: command, command: [masscan, --version]}
   - id: massdns
     name: MassDNS
     category: dns
-    description: 高并发 DNS 解析，常与子域名爆破结果配合
+    description: High-throughput DNS resolution for prepared host lists
     source: {type: apt}
     runtime: {entrypoint: [massdns]}
   - id: medusa
     name: Medusa
     category: password
-    description: 并行在线口令爆破框架
+    description: Parallel online password brute forcing
     source: {type: apt}
     runtime: {entrypoint: [medusa]}
     verify: {type: command, command: [medusa, -V]}
   - id: mitmproxy
     name: mitmproxy
     category: web
-    description: 交互式 HTTP 与 HTTPS 代理，可截获并改写流量
+    description: Interactive HTTP and HTTPS proxy for inspection and rewriting
     source: {type: apt}
     runtime: {entrypoint: [mitmproxy]}
     verify: {type: command, command: [mitmproxy, --version]}
   - id: naabu
     name: Naabu
     category: network
-    description: 快速端口扫描，结果可直接交给 httpx 与 nuclei
+    description: Fast port scanning that feeds httpx and nuclei
     source: {type: apt}
     runtime: {entrypoint: [naabu]}
     verify: {type: command, command: [naabu, -version]}
   - id: nbtscan
     name: NBTScan
     category: windows
-    description: NetBIOS 名称扫描，定位局域网 Windows 主机
+    description: NetBIOS name scanning for Windows hosts on a local network
     source: {type: apt}
     runtime: {entrypoint: [nbtscan]}
   - id: ncrack
     name: Ncrack
     category: password
-    description: 面向网络服务的口令爆破工具
+    description: Network service password brute forcing
     source: {type: apt}
     runtime: {entrypoint: [ncrack]}
     verify: {type: command, command: [ncrack, --version]}
   - id: netdiscover
     name: Netdiscover
     category: network
-    description: 主动与被动结合的 ARP 主机发现
+    description: Active and passive ARP host discovery
     source: {type: apt}
     runtime: {entrypoint: [netdiscover]}
   - id: netexec
     name: NetExec
     category: windows
-    description: SMB、WinRM 与 LDAP 批量操作和凭据验证
+    description: SMB, WinRM, and LDAP operations with credential validation
     source: {type: apt}
     runtime: {entrypoint: [nxc]}
     verify: {type: command, command: [nxc, --version]}
   - id: nikto
     name: Nikto
     category: web
-    description: Web 服务器配置问题与已知漏洞检查
+    description: Web server misconfiguration and known issue checks
     source: {type: apt}
     runtime: {entrypoint: [nikto]}
     verify: {type: command, command: [nikto, -Version]}
   - id: nmap
     name: Nmap
     category: network
-    description: 端口与服务识别，含 NSE 脚本引擎
+    description: Port and service discovery with the NSE script engine
     source: {type: apt}
     runtime: {entrypoint: [nmap]}
     verify: {type: command, command: [nmap, --version]}
   - id: nuclei
     name: Nuclei
     category: web
-    description: 基于模板的 Web 漏洞扫描
+    description: Template-driven web vulnerability scanning
     source: {type: apt}
     runtime: {entrypoint: [nuclei]}
     verify: {type: command, command: [nuclei, -version, -duc]}
   - id: padbuster
     name: PadBuster
     category: web
-    description: Padding Oracle 漏洞的检测与利用
+    description: Padding oracle detection and exploitation
     source: {type: apt}
     runtime: {entrypoint: [padbuster]}
   - id: paramspider
     name: ParamSpider
     category: web
-    description: 从历史归档中挖掘带参数的 URL
+    description: Parameterized URL mining from web archives
     source: {type: apt}
     runtime: {entrypoint: [paramspider]}
     verify: {type: command, command: [paramspider, -h]}
   - id: recon-ng
     name: Recon-ng
     category: dns
-    description: 模块化 OSINT 侦察框架
+    description: Modular OSINT reconnaissance framework
     source: {type: apt}
     runtime: {entrypoint: [recon-ng]}
   - id: responder
     name: Responder
     category: windows
-    description: LLMNR 与 NBT-NS 投毒，捕获内网凭据
+    description: LLMNR and NBT-NS poisoning for credential capture
     source: {type: apt}
     runtime: {entrypoint: [responder]}
     verify: {type: command, command: [responder, -h]}
   - id: rustscan
     name: RustScan
     category: network
-    description: 极速端口扫描，可自动转交 Nmap 深入探测
+    description: Ultra-fast port scanning with automatic Nmap handoff
     source: {type: apt}
     runtime: {entrypoint: [rustscan]}
     verify: {type: command, command: [rustscan, --version]}
   - id: skipfish
     name: Skipfish
     category: web
-    description: 主动 Web 应用安全侦察与爬取
+    description: Active web application security reconnaissance
     source: {type: apt}
     runtime: {entrypoint: [skipfish]}
   - id: smbmap
     name: SMBMap
     category: windows
-    description: SMB 共享枚举与读写权限检查
+    description: SMB share enumeration with read and write access checks
     source: {type: apt}
     runtime: {entrypoint: [smbmap]}
   - id: sqlmap
     name: sqlmap
     category: web
-    description: SQL 注入的检测与利用
+    description: SQL injection detection and exploitation
     source: {type: apt}
     runtime: {entrypoint: [sqlmap]}
     verify: {type: command, command: [sqlmap, --version]}
   - id: sqlninja
     name: SQLNinja
     category: web
-    description: 针对 Microsoft SQL Server 的注入利用
+    description: SQL injection exploitation against Microsoft SQL Server
     source: {type: apt}
     runtime: {entrypoint: [sqlninja]}
   - id: sslscan
     name: sslscan
     category: tls
-    description: TLS 与 SSL 配置及加密套件检查
+    description: TLS and SSL configuration and cipher suite checks
     source: {type: apt}
     runtime: {entrypoint: [sslscan]}
     verify: {type: command, command: [sslscan, --version]}
   - id: sslyze
     name: SSLyze
     category: tls
-    description: TLS 配置的快速批量分析
+    description: Fast batch analysis of TLS server configurations
     source: {type: apt}
     runtime: {entrypoint: [sslyze]}
     verify: {type: command, command: [sslyze, --version]}
   - id: sstimap
     name: SSTImap
     category: web
-    description: 服务端模板注入的检测与利用
+    description: Server-side template injection detection and exploitation
     source: {type: apt}
     runtime: {entrypoint: [sstimap]}
     verify: {type: command, command: [sstimap, -h]}
   - id: subfinder
     name: Subfinder
     category: dns
-    description: 被动子域名枚举，结果可交给 httpx 验证
+    description: Passive subdomain enumeration for recon pipelines
     source: {type: apt}
     runtime: {entrypoint: [subfinder]}
     verify: {type: command, command: [subfinder, -version]}
   - id: tcpdump
     name: tcpdump
     category: traffic
-    description: 抓包与流量分析
+    description: Packet capture and traffic analysis
     source: {type: apt}
     runtime: {entrypoint: [tcpdump]}
     verify: {type: command, command: [tcpdump, --version]}
   - id: testssl
     name: testssl.sh
     category: tls
-    description: TLS 协议、加密套件与已知漏洞自检
+    description: TLS protocol, cipher, and known issue self-check
     source: {type: apt, package: testssl.sh}
     runtime: {entrypoint: [testssl.sh]}
     verify: {type: command, command: [testssl.sh, --version]}
   - id: theharvester
     name: theHarvester
     category: dns
-    description: 从公开来源收集邮箱、子域名与主机
+    description: Email, subdomain, and host collection from public sources
     source: {type: apt}
     runtime: {entrypoint: [theHarvester]}
     verify: {type: command, command: [theHarvester, -h]}
   - id: trufflehog
     name: TruffleHog
     category: web
-    description: 扫描仓库、镜像与文件系统中的泄露凭据
+    description: Credential leak scanning across repositories, images, and filesystems
     source: {type: apt}
     runtime: {entrypoint: [trufflehog]}
     verify: {type: command, command: [trufflehog, --version]}
   - id: tshark
     name: TShark
     category: traffic
-    description: 命令行协议解析与 PCAP 分析
+    description: Command-line protocol dissection and PCAP analysis
     source: {type: apt}
     runtime: {entrypoint: [tshark]}
     verify: {type: command, command: [tshark, --version]}
   - id: wafw00f
     name: WAFW00F
     category: web
-    description: 识别目标前置的 Web 应用防火墙类型
+    description: Web application firewall fingerprinting
     source: {type: apt}
     runtime: {entrypoint: [wafw00f]}
     verify: {type: command, command: [wafw00f, -h]}
   - id: wapiti
     name: Wapiti
     category: web
-    description: 黑盒 Web 应用漏洞扫描
+    description: Black-box web application vulnerability scanning
     source: {type: apt}
     runtime: {entrypoint: [wapiti]}
     verify: {type: command, command: [wapiti, --version]}
   - id: weevely
     name: Weevely
     category: web
-    description: 生成并管理 PHP 隐蔽后门
+    description: PHP backdoor generation and management
     source: {type: apt}
     runtime: {entrypoint: [weevely]}
     verify: {type: command, command: [weevely, -h]}
   - id: whatweb
     name: WhatWeb
     category: web
-    description: Web 指纹识别，覆盖框架、CMS 与中间件
+    description: Web fingerprinting for frameworks, CMS, and middleware
     source: {type: apt}
     runtime: {entrypoint: [whatweb]}
     verify: {type: command, command: [whatweb, --version]}
   - id: wfuzz
     name: Wfuzz
     category: web
-    description: 通用 Web 模糊测试，支持复杂响应过滤
+    description: General web fuzzing with response filtering expressions
     source: {type: apt}
     runtime: {entrypoint: [wfuzz]}
     verify: {type: command, command: [wfuzz, --version]}
   - id: wpscan
     name: WPScan
     category: cms
-    description: WordPress 版本、插件与用户枚举
+    description: WordPress version, plugin, and user enumeration
     source: {type: apt}
     runtime: {entrypoint: [wpscan]}
     verify: {type: command, command: [wpscan, --version]}
   - id: xsstrike
     name: XSStrike
     category: web
-    description: XSS 检测与 payload 生成
+    description: XSS detection with payload generation and context analysis
     source: {type: apt}
     runtime: {entrypoint: [xsstrike]}
     verify: {type: command, command: [xsstrike, --help]}
