@@ -28,6 +28,7 @@
 - 新增 `make uninstall`：删除本项目容器与 `kali-tool-images:*` 镜像，可选 `--with-local` 清理本地构建产物、`--with-cache` 清理共享 BuildKit 缓存；README 补充新环境从零构建与卸载说明。
 - 构建开关支持集中配置：新增 `.env.example`，复制为 `.env` 后所有 `make` 命令共用一组取值，命令行传入的同名变量仍可临时覆盖。
 - 修正构建期校验：`dirb`、`hakrawler`、`hydra` 的帮助或版本命令在 Kali 中返回非零，改为只校验入口；校验失败时在末尾汇总全部失败工具，便于一次定位。
+- 继续修正构建期校验：`amass`、`dalfox`、`exploitdb`、`httpx`、`joomscan`、`masscan`、`netexec`、`sslyze` 的版本或帮助命令返回非零，改为只校验入口；`testssl` 的入口名按 Kali 包修正为 `testssl`，该包只提供 `/usr/bin/testssl`。
 
 ## 0.7.1 — 2026-11-25
 

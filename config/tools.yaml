@@ -70,7 +70,6 @@ tools:
     description: Subdomain enumeration and asset mapping from passive and active sources
     source: {type: apt}
     runtime: {entrypoint: [amass]}
-    verify: {type: command, command: [amass, -version]}
   - id: arjun
     name: Arjun
     category: web
@@ -119,7 +118,6 @@ tools:
     description: URL-driven XSS scanning with DOM and blind verification
     source: {type: apt}
     runtime: {entrypoint: [dalfox]}
-    verify: {type: command, command: [dalfox, version]}
   - id: dirb
     name: DIRB
     category: web
@@ -166,7 +164,6 @@ tools:
     description: Local exploit database search through searchsploit
     source: {type: apt}
     runtime: {entrypoint: [searchsploit]}
-    verify: {type: command, command: [searchsploit, -h]}
   - id: feroxbuster
     name: Feroxbuster
     category: web
@@ -249,7 +246,6 @@ tools:
     description: Bulk HTTP probing for status, title, TLS, and technology stack
     source: {type: apt, package: httpx-toolkit}
     runtime: {entrypoint: [httpx]}
-    verify: {type: command, command: [httpx, -version]}
   - id: hydra
     name: Hydra
     category: password
@@ -276,7 +272,6 @@ tools:
     description: Joomla version detection and component vulnerability checks
     source: {type: apt}
     runtime: {entrypoint: [joomscan]}
-    verify: {type: command, command: [joomscan, --help]}
   - id: katana
     name: Katana
     category: web
@@ -290,7 +285,6 @@ tools:
     description: Internet-scale port scanning for large address ranges
     source: {type: apt}
     runtime: {entrypoint: [masscan]}
-    verify: {type: command, command: [masscan, --version]}
   - id: massdns
     name: MassDNS
     category: dns
@@ -343,7 +337,6 @@ tools:
     description: SMB, WinRM, and LDAP operations with credential validation
     source: {type: apt}
     runtime: {entrypoint: [nxc]}
-    verify: {type: command, command: [nxc, --version]}
   - id: nikto
     name: Nikto
     category: web
@@ -436,7 +429,6 @@ tools:
     description: Fast batch analysis of TLS server configurations
     source: {type: apt}
     runtime: {entrypoint: [sslyze]}
-    verify: {type: command, command: [sslyze, --version]}
   - id: sstimap
     name: SSTImap
     category: web
@@ -463,8 +455,7 @@ tools:
     category: tls
     description: TLS protocol, cipher, and known issue self-check
     source: {type: apt, package: testssl.sh}
-    runtime: {entrypoint: [testssl.sh]}
-    verify: {type: command, command: [testssl.sh, --version]}
+    runtime: {entrypoint: [testssl]}
   - id: theharvester
     name: theHarvester
     category: dns
