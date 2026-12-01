@@ -105,6 +105,20 @@ make run
 - 更换 Kali 基线用 `make lock SCOPE=environment`；共享 Miniforge 的变更随工具锁一起审核，见"两份锁"。
 - 构建通过后镜像内的 `ktools verify` 可随时复核入口与版本，`make inventory` 导出实测清单。
 
+上面的命令都用默认值。开关是 `make` 变量，直接跟在命令后覆盖，Makefile 会把它们作为环境变量传给管理脚本：
+
+```sh
+make check PYTHON_ENV=venv                     # 按 venv 方案校验锁
+make build WORDLISTS=basic                     # 镜像内置 wordlists（rockyou 与 dirb 字典）
+make build WORDLISTS=full VERIFY_TIMEOUT=0     # 追加 seclists，构建期校验不设超时
+make build APT_MIRROR=https://mirrors.tuna.tsinghua.edu.cn/kali/
+make build VERSION=0.7.2                       # 产出 core-0.7.2，不动旧标签
+make lock SCOPE=environment                    # 只刷新 Kali 基线
+make lock TOOL=nmap                            # 只重解析指定工具
+```
+
+`WORDLISTS`、`APT_MIRROR`、`PYTHON_ENV` 写入 `build.json`；`VERIFY_TIMEOUT` 只影响构建期校验。`make release` 必须沿用构建时的 `PYTHON_ENV`，否则摘要不匹配。完整取值与默认值见"构建开关"。
+
 ## 版本与镜像标签
 
 镜像标签为 `kali-tool-images:core-<版本>`，版本号取自 `Makefile` 的 `VERSION`。不同版本的标签相互独立、可同时存在，构建新版本不会覆盖旧版本：
