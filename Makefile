@@ -1,6 +1,7 @@
 PYTHON ?= python3
 TARGET ?= core
 SCOPE ?= tools
+TOOL ?=
 VERSION ?= 0.7.1
 IMAGE ?= kali-tool-images:$(TARGET)-$(VERSION)
 BUILD_VERSION ?= $(VERSION)
@@ -13,7 +14,7 @@ check:
 	$(PYTHON) -m manager.build check --target "$$TARGET"
 
 lock:
-	$(PYTHON) -m manager.build lock --target "$$TARGET" --scope "$$SCOPE"
+	$(PYTHON) -m manager.build lock --target "$$TARGET" --scope "$$SCOPE" $(if $(TOOL),--tool "$$TOOL")
 
 approve-lock:
 	$(PYTHON) -m manager.build approve-lock --target "$$TARGET" --scope "$$SCOPE"

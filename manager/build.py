@@ -108,22 +108,35 @@ def resolve_base(image):
     return f"{image}@{digest}"
 
 
-def apt_specs(tools, previous, refresh=False):
-    specs = {}
+def apt_plan(tools, previous, refresh=False, only=frozenset()):
+    """Split APT tools into entries reused from the approved lock and packages to resolve."""
+    reused, pending = {}, {}
     for tool in tools:
         tool_id = tool["tool_id"]
         name = tool["package"]
-        desired = tool["version_ref"] or ""
-        if not desired:
-            existing = previous.get(tool_id, {})
-            if existing.get("package") == name and (not refresh or tool["update_policy"] != "review"):
-                desired = existing["version"]
-            elif tool["update_policy"] != "review":
-                raise ValueError(f"{tool_id}: set version.ref for the first lock")
-        if name in specs and specs[name] != desired:
+        existing = previous.get(tool_id)
+        if not isinstance(existing, dict) or existing.get("package") != name:
+            existing = None
+        desired = tool["version_ref"]
+        forced = refresh and (not only or tool_id in only)
+        if desired is not None:
+            if existing is not None and existing.get("version") == desired and not forced:
+                reused[tool_id] = existing
+                continue
+            wanted = desired
+        elif existing is not None and (tool["update_policy"] != "review" or not forced):
+            reused[tool_id] = existing
+            continue
+        elif tool["update_policy"] != "review":
+            raise ValueError(f"{tool_id}: set version.ref for the first lock")
+        else:
+            wanted = ""
+        if name in pending and pending[name] != wanted:
             raise ValueError(f"{name}: conflicting APT version requests")
-        specs[name] = desired
-    return specs
+        if any(entry.get("package") == name for entry in reused.values()):
+            raise ValueError(f"{name}: conflicting APT version requests")
+        pending[name] = wanted
+    return reused, pending
 
 
 def parse_apt_metadata(output, specs, *, allow_missing=False):
@@ -206,7 +219,7 @@ def check_environment_tools(environment, previous_tools):
                   file=sys.stderr)
 
 
-def tool_lock(registry, environment, previous, *, refresh=False):
+def tool_lock(registry, environment, previous, *, refresh=False, only=()):
     apt_tools = [tool for tool in registry.tools if tool["source_type"] == "apt"]
     other_tools = [tool for tool in registry.tools if tool["source_type"] != "apt"]
     previous_tools = previous.get("tools", {})
@@ -216,14 +229,21 @@ def tool_lock(registry, environment, previous, *, refresh=False):
             name = tool["package"]
             if name in previous.get("packages", {}):
                 previous_tools[tool["tool_id"]] = {"package": name, **previous["packages"][name]}
-    specs = apt_specs(apt_tools, previous_tools, refresh)
-    packages = lookup_apt(environment["base_image"], specs)
-    locked = sources.resolve_sources(other_tools, previous_tools, refresh=refresh)
-    locked.update({tool["tool_id"]: packages[tool["package"]] for tool in apt_tools})
+    selected = frozenset(only)
+    reused, pending = apt_plan(apt_tools, previous_tools, refresh, selected)
+    packages = lookup_apt(environment["base_image"], pending)
+    locked = sources.resolve_sources(other_tools, previous_tools, refresh=refresh, only=selected)
+    locked.update(reused)
+    for tool in apt_tools:
+        if tool["package"] in packages:
+            locked[tool["tool_id"]] = packages[tool["package"]]
+    missing = {tool["tool_id"] for tool in apt_tools} - locked.keys()
+    if missing:
+        raise ValueError(f"lock is missing resolved packages for {', '.join(sorted(missing))}")
     return {"kind": "tool-lock", "schema_version": 2, "platform": PLATFORM, "tools": locked}
 
 
-def generate_lock(registry, approved, candidate, *, refresh=False):
+def generate_lock(registry, approved, candidate, *, refresh=False, only=()):
     previous_text = approved.read_text(encoding="utf-8") if approved.exists() else ""
     if approved == ENVIRONMENT_LOCK:
         lock = environment_lock(registry)
@@ -232,7 +252,7 @@ def generate_lock(registry, approved, candidate, *, refresh=False):
     else:
         environment = validated_environment(ENVIRONMENT_LOCK, registry)
         previous = json.loads(previous_text) if previous_text else {}
-        lock = tool_lock(registry, environment, previous, refresh=refresh)
+        lock = tool_lock(registry, environment, previous, refresh=refresh, only=only)
     write_json(candidate, lock)
     sys.stdout.writelines(difflib.unified_diff(
         previous_text.splitlines(keepends=True), json_text(lock).splitlines(keepends=True),
@@ -421,18 +441,26 @@ def main():
     parser.add_argument("--target", default="core")
     parser.add_argument("--scope", choices=("tools", "environment"), default="tools")
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--tool", action="append", default=[], dest="only", metavar="TOOL_ID",
+                        help="re-resolve only these tools")
     parser.add_argument("--image")
     args = parser.parse_args()
     try:
         registry = load_registry(target=args.target)
         approved = ENVIRONMENT_LOCK if args.scope == "environment" else LOCK
         candidate = approved.with_suffix(".candidate.json")
+        if args.action == "lock":
+            unknown = set(args.only) - {tool["tool_id"] for tool in registry.tools}
+            if unknown:
+                raise ValueError(f"--tool: unknown tool ID {', '.join(sorted(unknown))}")
+            if args.scope == "environment" and args.only:
+                raise ValueError("--tool: only applies to the tool lock")
         if args.action == "check":
             validated_environment(ENVIRONMENT_LOCK, registry)
             validated_lock(LOCK, registry.tools)
             print(f"core ({PLATFORM}): {', '.join(tool['tool_id'] for tool in registry.tools) or 'no tools selected'}")
         elif args.action == "lock":
-            generate_lock(registry, approved, candidate, refresh=args.refresh)
+            generate_lock(registry, approved, candidate, refresh=args.refresh, only=args.only)
         elif args.action == "approve-lock":
             lock = (validated_environment(candidate, registry) if args.scope == "environment"
                     else validated_lock(candidate, registry.tools))

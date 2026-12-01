@@ -77,9 +77,33 @@ class CoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "architecture or version"):
             build.parse_apt_metadata(output, {"nmap": "7.98-1"})
 
-    def test_tool_locks_reuse_versions_until_explicit_refresh(self):
-        self.assertEqual(build.apt_specs(self.registry.tools, self.lock["tools"]), {"nmap": "1:7.99-1"})
-        self.assertEqual(build.apt_specs(self.registry.tools, self.lock["tools"], refresh=True), {"nmap": ""})
+    def test_tool_lock_reuses_approved_entries_until_refresh(self):
+        self.assertEqual(build.apt_plan(self.registry.tools, self.lock["tools"]), ({"nmap": self.package}, {}))
+        self.assertEqual(build.apt_plan(self.registry.tools, self.lock["tools"], refresh=True), ({}, {"nmap": ""}))
+        self.assertEqual(
+            build.apt_plan(self.registry.tools, self.lock["tools"], refresh=True, only={"nmap"}),
+            ({}, {"nmap": ""}),
+        )
+
+    def test_only_added_or_changed_tools_need_package_metadata(self):
+        self.config["tools"] = [
+            {"id": "nmap", "source": {"type": "apt"}, "runtime": {"entrypoint": ["nmap"]}},
+            {"id": "curl", "source": {"type": "apt"}, "runtime": {"entrypoint": ["curl"]}},
+        ]
+        previous = {**self.lock["tools"], "curl": {
+            "type": "apt", "package": "curl", "architecture": "amd64", "version": "8.0-1", "sha256": "c" * 64,
+        }}
+        configured = self.registry_from_config()
+        self.assertEqual(build.apt_plan(configured.tools, previous), ({"nmap": self.package, "curl": previous["curl"]}, {}))
+
+        self.config["tools"].append({"id": "jq", "source": {"type": "apt"}, "runtime": {"entrypoint": ["jq"]}})
+        configured = self.registry_from_config()
+        reused, pending = build.apt_plan(configured.tools, previous)
+        self.assertEqual(sorted(reused), ["curl", "nmap"])
+        self.assertEqual(pending, {"jq": ""})
+
+        removed = [tool for tool in configured.tools if tool["tool_id"] == "nmap"]
+        self.assertEqual(build.apt_plan(removed, previous), ({"nmap": self.package}, {}))
 
     def test_new_environment_identifies_unavailable_tool_without_changing_tool_lock(self):
         stderr = io.StringIO()

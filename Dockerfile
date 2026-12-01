@@ -5,8 +5,10 @@ FROM ${BASE_IMAGE} AS packages
 
 USER root
 RUN --mount=type=bind,source=install-core.sh,target=/tmp/install-core.sh \
+    --mount=type=cache,target=/var/cache/kali-build/archives \
     --mount=type=bind,source=packages.lock.tsv,target=/tmp/packages.lock.tsv \
     --mount=type=bind,source=runtime-packages,target=/tmp/runtime-packages \
+    APT_ARCHIVES_DIR=/var/cache/kali-build/archives \
     /bin/sh /tmp/install-core.sh /tmp/packages.lock.tsv /tmp/runtime-packages
 
 FROM packages AS recipe-build

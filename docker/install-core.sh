@@ -9,9 +9,12 @@ export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 downloads=$(mktemp -d)
 trap 'rm -rf "$downloads"' EXIT
 chmod 0755 "$downloads"
-archives="$downloads/archives"
+# A cache mount keeps downloaded packages across builds; without one the
+# archives live in the temporary directory and the build starts from scratch.
+archives=${APT_ARCHIVES_DIR:-$downloads/archives}
 source_parts="$downloads/sources.list.d"
-mkdir "$archives" "$source_parts"
+mkdir -p "$archives" "$source_parts"
+chmod 0755 "$archives"
 cp -a /etc/apt/sources.list.d/. "$source_parts/"
 if [ -f "$source_parts/kali.sources" ]; then
     # Use Kali's direct endpoint during the build, retaining the suite and signature key.
@@ -36,15 +39,23 @@ apt --download-only install -y --no-install-recommends --no-remove --reinstall "
 
 while IFS="$tab" read -r package arch version digest; do
     (
-        set -- "$archives/${package}_"*.deb
-        if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-            printf '%s: expected one cached direct tool package\n' "$package" >&2
+        # A shared cache may hold several versions of one package, so select the
+        # exact locked version instead of assuming a single match.
+        found=
+        for candidate in "$archives/${package}_"*.deb; do
+            [ -f "$candidate" ] || continue
+            if [ "$(dpkg-deb -f "$candidate" Package 2>/dev/null)" = "$package" ] &&
+               [ "$(dpkg-deb -f "$candidate" Architecture 2>/dev/null)" = "$arch" ] &&
+               [ "$(dpkg-deb -f "$candidate" Version 2>/dev/null)" = "$version" ]; then
+                found=$candidate
+                break
+            fi
+        done
+        if [ -z "$found" ]; then
+            printf '%s: expected a cached direct tool package\n' "$package" >&2
             exit 1
         fi
-        printf '%s  %s\n' "$digest" "$1" | sha256sum --check
-        [ "$(dpkg-deb -f "$1" Package)" = "$package" ]
-        [ "$(dpkg-deb -f "$1" Architecture)" = "$arch" ]
-        [ "$(dpkg-deb -f "$1" Version)" = "$version" ]
+        printf '%s  %s\n' "$digest" "$found" | sha256sum --check
     )
 done < "$plan"
 

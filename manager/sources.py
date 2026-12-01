@@ -98,7 +98,7 @@ def validate_source(tool, source):
         raise ValueError(f"{tool['tool_id']}: Release digest differs from source.sha256")
 
 
-def resolve_sources(tools, previous, *, refresh=True):
+def resolve_sources(tools, previous, *, refresh=True, only=frozenset()):
     records = {}
     for tool in tools:
         tool_id = tool["tool_id"]
@@ -106,15 +106,17 @@ def resolve_sources(tools, previous, *, refresh=True):
             "type": tool["source_type"], "url": tool["url"],
             "ref": tool["version_ref"], "tracking": tool["tracking"],
         }
+        existing = previous.get(tool_id)
+        if existing and any(existing.get(key) != value for key, value in record.items()):
+            existing = None
+        forced = refresh and (not only or tool_id in only)
         if record["type"] == "git":
-            existing = previous.get(tool_id)
-            if existing and any(existing.get(key) != value for key, value in record.items()):
-                existing = None
-            record["commit"] = resolve_git(tool, existing, refresh=refresh)
+            record["commit"] = resolve_git(tool, existing, refresh=forced)
         else:
             record["sha256"] = tool["expected_sha256"]
-            with tempfile.TemporaryDirectory(prefix="lock-release-") as directory:
-                download_release(record["url"], record["sha256"], Path(directory) / "artifact")
+            if existing is None or forced:
+                with tempfile.TemporaryDirectory(prefix="lock-release-") as directory:
+                    download_release(record["url"], record["sha256"], Path(directory) / "artifact")
         records[tool_id] = record
     return records
 

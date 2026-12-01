@@ -25,7 +25,20 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 
 通用命令行工具在 `environment.packages` 中维护，由 Kali 的 APT 软件源解析。仅修改这份清单时，直接运行 `make build` 即可使用原有锁。通用命令覆盖编辑、帮助、归档、网络排查、SSH 文件传输、进程诊断及文件权限管理。
 
-维护工具时编辑 `tools` 区域。执行 `make lock` 生成候选工具锁，核对差异后执行 `make approve-lock`。日常生成复用旧工具版本。执行 `make check-update` 可主动查询受审核策略管理的工具更新。审核后的两份正式锁均提交 Git。
+维护工具时编辑 `tools` 区域。执行 `make lock` 生成候选工具锁，核对差异后执行 `make approve-lock`。审核后的两份正式锁均提交 Git。
+
+工具锁按增量方式生成，只解析发生变化的部分，其余直接复用已审核条目：
+
+| 操作 | 需要重新解析的内容 |
+| --- | --- |
+| 新增工具 | 只解析新增工具对应的 APT 包 |
+| 删除工具 | 不解析任何包，锁条目随注册表自动移除，也不启动容器 |
+| 修改 `version.ref` | 只解析该工具，`make lock` 会按指定版本锁定 |
+| 修改 `name`、`description`、`category`、`verify` | 不需要 `make lock`，直接 `make build` |
+| 全量巡检版本 | `make check-update`，等价于 `make lock` 加全量刷新 |
+| 强制重解析单个工具 | `make lock TOOL=nmap`，可重复传 `TOOL` |
+
+未变化的工具不会重新下载或重新查询索引，因此 70 个工具日常维护的成本与只维护一个小工具集相同。若怀疑某条锁已过期，用 `make lock TOOL=<id>` 单独复核，不必全量刷新。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -39,6 +52,8 @@ Web 爆破字典来自环境包 `seclists` 与 `wordlists`。`/usr/share/seclist
 安装 Python 3.10+、GNU Make 和 `requirements.txt` 所列依赖。执行 `make check` 校验两份锁与配置，执行 `make test` 运行本地测试。
 
 具备 Docker 和 Buildx 时，`make build` 构建并验收 `kali-tool-images:core-0.7.1`。构建验收检查直接工具的安装版本，并执行工具的版本或帮助命令。构建完成后可使用 `make run` 进入 Core、`make inventory` 查看实测 JSON、`make docs` 生成工具总览。构建和提交 Git 都只使用本地产物。发布需单独授权及显式执行。
+
+安装阶段通过 BuildKit 缓存挂载复用已下载的 deb 包，并逐个核对锁中的 SHA-256，缓存里存在多个版本时按锁定的版本选取。因此新增或升级工具后的重建只下载缺失的包。缓存由 Docker 管理，占用较大时可执行 `docker builder prune` 清理。
 
 容器默认以 `kali` 用户启动 Bash，使用 Kali 自带的双行提示符。UID 和 GID 均为 `10001`，工作目录为 `/workspace`。需要维护容器时执行 `sudo -i` 进入 root Shell，执行 `exit` 返回。Core 为 `kali` 配置了容器内免密 sudo，构建时通过 `visudo` 验证配置。启用 Docker 的 `no-new-privileges` 时，内核会禁止 sudo 提权。
 
