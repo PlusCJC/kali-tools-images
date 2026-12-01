@@ -191,29 +191,24 @@ def lookup_apt(base, specs, *, allow_missing=False):
 
 
 def environment_lock(registry):
-    lock = {
-        "kind": "environment-lock", "schema_version": 1, "platform": PLATFORM,
+    """Lock the Kali baseline only; the Conda installer is recorded in the tool lock."""
+    return {
+        "kind": "environment-lock", "schema_version": 2, "platform": PLATFORM,
         "base_image": resolve_base(registry.image),
     }
-    if registry.conda_installer is not None:
-        lock["conda"] = registry.conda_installer
-    return lock
 
 
 def validated_environment(path, registry):
     if not path.exists():
         raise ValueError(f"{path.name} is missing; run make lock SCOPE=environment")
     lock = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(lock, dict) or not {"kind", "schema_version", "platform", "base_image"} <= lock.keys() or (
-        lock.keys() - {"kind", "schema_version", "platform", "base_image", "conda"}
-        or (lock["kind"], lock["schema_version"], lock["platform"]) != ("environment-lock", 1, PLATFORM)
-    ):
-        raise ValueError(f"{path.name}: expected a v1 environment lock ({PLATFORM})")
+    if not isinstance(lock, dict) or set(lock) != {"kind", "schema_version", "platform", "base_image"} or (
+        lock["kind"], lock["schema_version"], lock["platform"]
+    ) != ("environment-lock", 2, PLATFORM):
+        raise ValueError(f"{path.name}: expected a v2 environment lock ({PLATFORM}); run make lock SCOPE=environment")
     image, separator, digest = registry.image.partition("@")
     suffix = re.escape(digest) if separator else f"sha256:{SHA256}"
     matching(lock["base_image"], f"{re.escape(image)}@{suffix}", "locked base image")
-    if lock.get("conda") != registry.conda_installer:
-        raise ValueError(f"{path.name}: Conda installer differs from environment.conda")
     return lock
 
 
@@ -248,7 +243,10 @@ def tool_lock(registry, environment, previous, *, refresh=False, only=()):
     missing = {tool["tool_id"] for tool in apt_tools} - locked.keys()
     if missing:
         raise ValueError(f"lock is missing resolved packages for {', '.join(sorted(missing))}")
-    return {"kind": "tool-lock", "schema_version": 2, "platform": PLATFORM, "tools": locked}
+    lock = {"kind": "tool-lock", "schema_version": 3, "platform": PLATFORM, "tools": locked}
+    if registry.conda_installer is not None:
+        lock["conda"] = registry.conda_installer
+    return lock
 
 
 def generate_lock(registry, approved, candidate, *, refresh=False, only=()):
@@ -269,14 +267,19 @@ def generate_lock(registry, approved, candidate, *, refresh=False, only=()):
     print(f"Candidate saved to {candidate.relative_to(ROOT)}")
 
 
-def validated_lock(path, tools):
+def validated_lock(path, tools, conda=None):
     if not path.exists():
         raise ValueError(f"{path.name} is missing; generate and review a candidate with make lock")
     lock = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(lock, dict) or set(lock) != {"kind", "schema_version", "platform", "tools"} or (
-        lock["kind"], lock["schema_version"], lock["platform"]
-    ) != ("tool-lock", 2, PLATFORM):
-        raise ValueError(f"{path.name}: expected a v2 tool lock ({PLATFORM}); run make lock")
+    if (
+        not isinstance(lock, dict)
+        or not {"kind", "schema_version", "platform", "tools"} <= lock.keys()
+        or lock.keys() - {"kind", "schema_version", "platform", "tools", "conda"}
+        or (lock["kind"], lock["schema_version"], lock["platform"]) != ("tool-lock", 3, PLATFORM)
+    ):
+        raise ValueError(f"{path.name}: expected a v3 tool lock ({PLATFORM}); run make lock")
+    if lock.get("conda") != conda:
+        raise ValueError(f"{path.name}: Conda installer differs from environment.conda; run make lock")
     entries = lock["tools"]
     if not isinstance(entries, dict) or entries.keys() != {tool["tool_id"] for tool in tools}:
         raise ValueError(f"{path.name}: lock does not match the selected tools; run make lock")
@@ -391,7 +394,7 @@ def prepare_context(context, lock, registry, environment, wordlist_set=None):
     shutil.copyfile(ROOT / "manager/inventory.py", context / "ktools")
     bundle = context / "sources"
     bundle.mkdir()
-    stage_conda(context / "conda", environment.get("conda"))
+    stage_conda(context / "conda", lock.get("conda"))
 
     entries = lock["tools"]
     packages = {entry["package"]: entry for entry in entries.values() if entry["type"] == "apt"}
@@ -413,7 +416,7 @@ def prepare_context(context, lock, registry, environment, wordlist_set=None):
         checks.write("set -u\nfailed=0\n")
         checks.write("report() { printf 'Verification failed: %s (%s)\\n' \"$1\" \"$2\" >&2; failed=1; }\n")
         checks.write("/usr/bin/python3 -I -c 'import sys; assert sys.prefix == \"/usr\"' || report python3 runtime\n")
-        if environment.get("conda") is not None:
+        if lock.get("conda") is not None:
             checks.write('conda run --no-capture-output -p /opt/conda python -I -c '
                          '\'import sys; assert sys.prefix == "/opt/conda"\' || report conda runtime\n')
         limit = verify_timeout()
@@ -548,19 +551,20 @@ def main():
                 raise ValueError("--tool: only applies to the tool lock")
         if args.action == "check":
             validated_environment(ENVIRONMENT_LOCK, registry)
-            validated_lock(LOCK, registry.tools)
+            validated_lock(LOCK, registry.tools, registry.conda_installer)
             print(f"core ({PLATFORM}): {', '.join(tool['tool_id'] for tool in registry.tools) or 'no tools selected'}")
         elif args.action == "lock":
             generate_lock(registry, approved, candidate, refresh=args.refresh, only=args.only)
         elif args.action == "approve-lock":
             lock = (validated_environment(candidate, registry) if args.scope == "environment"
-                    else validated_lock(candidate, registry.tools))
+                    else validated_lock(candidate, registry.tools, registry.conda_installer))
             write_json(approved, lock)
             print(f"Approved lock saved to {approved.relative_to(ROOT)}")
         else:
             output = args.image or "kali-tool-images:core-0.7.1"
             environment = validated_environment(ENVIRONMENT_LOCK, registry)
-            build_image(output, validated_lock(LOCK, registry.tools), registry, environment, choice)
+            lock = validated_lock(LOCK, registry.tools, registry.conda_installer)
+            build_image(output, lock, registry, environment, choice)
     except (OSError, ValueError, yaml.YAMLError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"error: {exc}\n")
 

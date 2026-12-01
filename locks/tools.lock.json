@@ -1,7 +1,12 @@
 {
+  "conda": {
+    "sha256": "bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf",
+    "url": "https://github.com/conda-forge/miniforge/releases/download/26.9.4-2/Miniforge3-26.9.4-2-Linux-x86_64.sh",
+    "version": "26.9.4-2"
+  },
   "kind": "tool-lock",
   "platform": "linux/amd64",
-  "schema_version": 2,
+  "schema_version": 3,
   "tools": {
     "dnsrecon": {
       "architecture": "all",

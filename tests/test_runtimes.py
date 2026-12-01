@@ -51,7 +51,7 @@ class RuntimeTests(unittest.TestCase):
             output.write_text("test installer")
 
         with patch.object(build.sources, "download_release", side_effect=fake_download) as download:
-            build.prepare_context(self.path, {"tools": {}}, configured, {"conda": installer})
+            build.prepare_context(self.path, {"tools": {}, "conda": installer}, configured, {})
         download.assert_called_once()
         self.assertEqual(sorted(path.name for path in (self.path / "conda").iterdir()), ["SHA256SUMS", "miniforge.sh"])
         self.assertIn("conda run", (self.path / "verify-core.sh").read_text())

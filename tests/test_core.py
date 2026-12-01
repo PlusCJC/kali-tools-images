@@ -28,7 +28,7 @@ class CoreTests(unittest.TestCase):
         }]
         self.registry = self.registry_from_config()
         self.environment = {
-            "kind": "environment-lock", "schema_version": 1, "platform": registry.PLATFORM,
+            "kind": "environment-lock", "schema_version": 2, "platform": registry.PLATFORM,
             "base_image": f"{self.registry.image}@sha256:{'b' * 64}",
         }
         self.package = {
@@ -36,7 +36,7 @@ class CoreTests(unittest.TestCase):
             "version": "1:7.99-1", "sha256": "a" * 64,
         }
         self.lock = {
-            "kind": "tool-lock", "schema_version": 2, "platform": registry.PLATFORM,
+            "kind": "tool-lock", "schema_version": 3, "platform": registry.PLATFORM,
             "tools": {"nmap": self.package},
         }
 
@@ -56,8 +56,33 @@ class CoreTests(unittest.TestCase):
         lock_path, env_path = self.path / "tools.lock.json", self.path / "environment.lock.json"
         build.write_json(lock_path, self.lock)
         build.write_json(env_path, self.environment)
-        self.assertEqual(build.validated_lock(lock_path, updated.tools), self.lock)
+        self.assertEqual(build.validated_lock(lock_path, updated.tools, updated.conda_installer), self.lock)
         self.assertEqual(build.validated_environment(env_path, updated), self.environment)
+
+    def test_environment_lock_holds_only_the_kali_baseline(self):
+        installer = {"version": "1.0.0-1", "url": "https://example.org/miniforge.sh", "sha256": "a" * 64}
+        configured = self.registry._replace(conda_installer=installer)
+        with patch.object(build, "resolve_base", return_value=f"{configured.image}@sha256:{'c' * 64}"):
+            lock = build.environment_lock(configured)
+        self.assertEqual(set(lock), {"kind", "schema_version", "platform", "base_image"})
+        self.assertEqual(lock["schema_version"], 2)
+
+    def test_environment_lock_rejects_a_conda_entry(self):
+        path = self.path / "environment.lock.json"
+        build.write_json(path, {**self.environment, "conda": {
+            "version": "1.0.0-1", "url": "https://example.org/miniforge.sh", "sha256": "a" * 64,
+        }})
+        with self.assertRaisesRegex(ValueError, "v2 environment lock"):
+            build.validated_environment(path, self.registry)
+
+    def test_tool_lock_carries_the_declared_conda_installer(self):
+        installer = {"version": "1.0.0-1", "url": "https://example.org/miniforge.sh", "sha256": "a" * 64}
+        path = self.path / "tools.lock.json"
+        build.write_json(path, self.lock)
+        with self.assertRaisesRegex(ValueError, "Conda installer"):
+            build.validated_lock(path, self.registry.tools, installer)
+        build.write_json(path, {**self.lock, "conda": installer})
+        self.assertEqual(build.validated_lock(path, self.registry.tools, installer)["conda"], installer)
 
     def test_disabled_tool_is_excluded(self):
         self.config["tools"][0]["enabled"] = False

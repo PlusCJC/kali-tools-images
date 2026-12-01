@@ -1,11 +1,6 @@
 {
   "base_image": "docker.io/kalilinux/kali-last-release:latest@sha256:8b3d8f443c4e6de763e54bc261425dbe52121aa9f0ad526c95fcf887809d619e",
-  "conda": {
-    "sha256": "bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf",
-    "url": "https://github.com/conda-forge/miniforge/releases/download/26.9.4-2/Miniforge3-26.9.4-2-Linux-x86_64.sh",
-    "version": "26.9.4-2"
-  },
   "kind": "environment-lock",
   "platform": "linux/amd64",
-  "schema_version": 1
+  "schema_version": 2
 }

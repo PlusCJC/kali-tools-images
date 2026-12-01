@@ -35,7 +35,9 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 
 ## 两份锁
 
-`config/tools.yaml` 的 `environment` 区域声明基础镜像和共享 Miniforge。更换基础镜像或 Miniforge 时，执行 `make lock SCOPE=environment`，审核差异后执行 `make approve-lock SCOPE=environment`。环境锁记录镜像 Digest 和 Miniforge 安装器的版本、来源及校验值。
+`config/tools.yaml` 的 `environment` 区域声明基础镜像，可选共享 Miniforge 也在这里声明。环境锁 `locks/environment.lock.json` 只记录 Kali 镜像 Digest 与平台；Miniforge 安装器的版本、来源和校验值记录在工具锁中，与常规工具一起维护。
+
+更换基础镜像时执行 `make lock SCOPE=environment`，审核差异后执行 `make approve-lock SCOPE=environment`；启用、升级或移除 Miniforge 时按工具锁流程执行 `make lock` 与 `make approve-lock`，不必触碰环境锁。
 
 通用命令行工具在 `environment.packages` 中维护，由 Kali 的 APT 软件源解析。仅修改这份清单时，直接运行 `make build` 即可使用原有锁。通用命令覆盖编辑、帮助、归档、网络排查、SSH 文件传输、进程诊断及文件权限管理。
 
@@ -58,8 +60,8 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 
 | 文件 | 用途 |
 | --- | --- |
-| `locks/environment.lock.json` | 环境基线和共享运行时安装器 |
-| `locks/tools.lock.json` | 直接工具的包版本、Commit 或发布制品及摘要 |
+| `locks/environment.lock.json` | Kali 基础镜像 Digest 与平台 |
+| `locks/tools.lock.json` | 渗透测试工具与共享 Miniforge 安装器的包版本、Commit 或发布制品及摘要 |
 | `inventory/<构建 ID>/core/linux-amd64/tools.json` | 镜像内已安装工具的版本、入口和检查结果 |
 | `inventory/<构建 ID>/core/linux-amd64/build.json` | 镜像 ID、两份锁摘要和构建检查结果 |
 
