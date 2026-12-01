@@ -354,7 +354,7 @@ def prepare_context(context, lock, registry, environment):
                 destination.mkdir()
                 sources.stage_source(entry, destination)
                 if "recipe" in tool:
-                    shutil.copyfile(ROOT / tool["recipe"], destination / "install.sh")
+                    shutil.copytree(ROOT / "recipes" / tool_id, destination / "recipe")
                 fields = [tool_id, source_type, tool["install_type"], tool["entrypoint"][0], python or "-"]
                 plan.write("\t".join(fields) + "\n")
             quoted_id = shlex.quote(tool_id)

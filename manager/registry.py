@@ -237,8 +237,21 @@ def build_files():
     return files
 
 
+def recipe_files(registry):
+    """Include every file of a recipe directory so bundled dependencies are covered."""
+    files = set()
+    for tool in registry.tools:
+        folder = ROOT / "recipes" / tool["tool_id"]
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob("*"):
+            if path.is_file() and "__pycache__" not in path.parts:
+                files.add(path.relative_to(ROOT).as_posix())
+    return files
+
+
 def input_digest(registry):
-    files = sorted(build_files() | {tool["recipe"] for tool in registry.tools if "recipe" in tool})
+    files = sorted(build_files() | recipe_files(registry))
     inputs = {
         "registry": registry._asdict(),
         "files": {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in files},

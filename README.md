@@ -95,3 +95,5 @@ ktools describe --import-file /workspace/desc.tsv
 `category` 必须取自 `CATEGORIES` 的粗粒度取值。`verify` 在构建期以受限网络执行，单条命令超过 60 秒即判定失败；省略 `verify` 时只检查入口存在且可执行，清单中记为 `entrypoint_only`。构建会在跑完全部工具后统一报告失败项，便于一次定位多个问题。
 
 Git 来源需要声明 HTTPS 仓库、跟踪引用及安装 Recipe。Release 来源需要指定 HTTPS 制品地址、版本和 SHA-256。单个可执行文件可直接安装，源码、归档或有特殊安装步骤的工具使用 `recipes/<工具 ID>/install.sh`。管理器在执行安装前验证来源和制品，Recipe 使用 `SOURCE_DIR` 或 `ARTIFACT_PATH` 读取输入，将入口写入 `$INSTALL_PREFIX/bin/<入口名>`。
+
+整个 `recipes/<工具 ID>/` 目录会复制进构建上下文，脚本可用 `RECIPE_DIR` 读取同目录的依赖文件。构建期没有网络，依赖必须随 recipe 提供。需要隔离 Python 环境时声明 `runtime.type: python-venv`，虚拟环境以 `--without-pip` 创建，依赖放入其 `site-packages` 目录。

@@ -57,6 +57,23 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("conda run", (self.path / "verify-core.sh").read_text())
         self.assertEqual(json.loads((self.path / "tools.json").read_text())["tools"], [])
 
+    def test_recipe_directory_is_available_during_install(self):
+        bundle = self.path / "bundle" / "tool"
+        (bundle / "recipe").mkdir(parents=True)
+        (bundle / "artifact").write_text("#!/bin/sh\nexit 0\n")
+        (bundle / "recipe" / "vendor.txt").write_text("payload\n")
+        (bundle / "recipe" / "install.sh").write_text(
+            'install -m 0755 "$ARTIFACT_PATH" "$INSTALL_PREFIX/bin/tool"\n'
+            'cp "$RECIPE_DIR/vendor.txt" "$INSTALL_PREFIX/vendor.txt"\n'
+        )
+        (bundle.parent / "plan.tsv").write_text("tool\trelease\trecipe\ttool\t-\n")
+        subprocess.run([
+            "sh", str(registry.ROOT / "docker/install-recipes.sh"),
+            str(bundle.parent), str(self.path / "tools"), str(self.path / "links"), str(self.path / "envs"),
+        ], check=True, capture_output=True)
+        self.assertEqual((self.path / "tools/tool/vendor.txt").read_text(), "payload\n")
+        self.assertTrue((self.path / "links/tool").is_symlink())
+
     @unittest.skipUnless(Path("/usr/bin/python3").is_file(), "system Python 3 required for venv smoke test")
     def test_python_recipes_can_use_independent_venvs(self):
         bundle = self.path / "bundle"

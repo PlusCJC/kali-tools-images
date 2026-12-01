@@ -33,11 +33,18 @@ while IFS="$tab" read -r id source install_mode entrypoint python; do
         tar -xf "$input/source.tar" -C "$work/source"
     fi
     if [ "$install_mode" = recipe ]; then
+        recipe_dir="$input/recipe"
+        recipe="$recipe_dir/install.sh"
+        if [ ! -f "$recipe" ]; then
+            recipe_dir="$input"
+            recipe="$input/install.sh"
+        fi
         (
             cd "$work"
             TOOL_ID="$id" SOURCE_DIR="$work/source" ARTIFACT_PATH="$input/artifact" \
-                INSTALL_PREFIX="$prefix" TARGET_PLATFORM=linux/amd64 PYTHON_VENV="$venv" \
-                /bin/sh "$input/install.sh"
+                INSTALL_PREFIX="$prefix" RECIPE_DIR="$recipe_dir" \
+                TARGET_PLATFORM=linux/amd64 PYTHON_VENV="$venv" \
+                /bin/sh "$recipe"
         )
     else
         install -m 0755 "$input/artifact" "$prefix/bin/$entrypoint"

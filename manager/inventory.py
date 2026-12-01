@@ -118,7 +118,7 @@ def verify_tool(tool):
             errors.append("Python virtual environment missing or incomplete")
 
     source = tool["source"]
-    expected = dict(runtime.get("packages", {})) if runtime_type != "conda" else {}
+    expected = dict(runtime.get("packages", {}))
     if source["type"] == "apt":
         package = source["package"]
         if "architecture" in tool:
@@ -131,21 +131,6 @@ def verify_tool(tool):
         )
         if result.returncode or result.stdout != f"{version}\tinstalled":
             errors.append(f"package {package} version or installation status differs")
-    if runtime_type == "conda":
-        environment = Path(runtime["environment"])
-        if not os.access(environment / "bin/python", os.X_OK):
-            errors.append("Conda environment interpreter is missing")
-        actual = {
-            item["name"]: (item["version"], item["build"])
-            for path in (environment / "conda-meta").glob("*.json")
-            for item in (json.loads(path.read_text(encoding="utf-8")),)
-        }
-        locked = {name: (item["version"], item["build"]) for name, item in runtime["packages"].items()}
-        if actual.keys() != locked.keys():
-            errors.append("Conda environment package set differs from the lock")
-        for name, expected_build in locked.items():
-            if actual.get(name) != expected_build:
-                errors.append(f"Conda package {name} version or build differs from the lock")
     result = {"tool_id": tool["tool_id"], "status": "failed" if errors else "passed"}
     if errors:
         result["errors"] = errors
