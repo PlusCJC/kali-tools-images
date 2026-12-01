@@ -413,8 +413,9 @@ def prepare_context(context, lock, registry, environment, wordlist_set=None):
         (context / "verify-core.sh").open("w", encoding="utf-8") as checks,
         (bundle / "plan.tsv").open("w", encoding="utf-8") as plan,
     ):
-        checks.write("set -u\nfailed=0\n")
-        checks.write("report() { printf 'Verification failed: %s (%s)\\n' \"$1\" \"$2\" >&2; failed=1; }\n")
+        checks.write("set -u\nfailed=0\ndetails=\n")
+        checks.write("report() { printf 'Verification failed: %s (%s)\\n' \"$1\" \"$2\" >&2; "
+                     "details=\"$details $1($2)\"; failed=1; }\n")
         checks.write("/usr/bin/python3 -I -c 'import sys; assert sys.prefix == \"/usr\"' || report python3 runtime\n")
         if lock.get("conda") is not None:
             checks.write('conda run --no-capture-output -p /opt/conda python -I -c '
@@ -465,7 +466,7 @@ def prepare_context(context, lock, registry, environment, wordlist_set=None):
                     "environment": f"/opt/kali-pentest/environments/{tool_id}",
                 }
             records.append(record)
-        checks.write('[ "$failed" -eq 0 ] || { printf \'Tool verification failed\\n\' >&2; exit 1; }\n')
+        checks.write('[ "$failed" -eq 0 ] || { printf \'Tool verification failed:%s\\n\' "$details" >&2; exit 1; }\n')
     (context / "tools.json").write_text(json_text({
         "kind": "tool-inventory", "schema_version": 2, "target": "core", "platform": PLATFORM,
         "tools": records, "external_runtimes": registry.external_runtimes,

@@ -122,6 +122,14 @@ class CoreTests(unittest.TestCase):
         self.assertNotIn("timeout ", script)
         self.assertIn("nmap --version", script)
 
+    def test_verify_script_summarises_failed_tools(self):
+        context = self.path / "verify"
+        context.mkdir()
+        build.prepare_context(context, self.lock, self.registry, self.environment)
+        script = (context / "verify-core.sh").read_text()
+        self.assertIn('details="$details $1($2)"', script)
+        self.assertIn("Tool verification failed:%s", script)
+
     def test_verify_timeout_is_validated(self):
         self.assertEqual(build.verify_timeout(120), 120)
         self.assertEqual(build.verify_timeout(0), 0)

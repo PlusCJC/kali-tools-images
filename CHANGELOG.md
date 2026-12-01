@@ -27,6 +27,7 @@
 - 两份锁按职责拆分：`locks/environment.lock.json` 升到 schema v2，只记录 Kali 基线 Digest 与平台；共享 Miniforge 安装器并入 `locks/tools.lock.json`（schema v3），随工具一起审核，共享运行时升级不再牵动 Kali 基线。
 - 新增 `make uninstall`：删除本项目容器与 `kali-tool-images:*` 镜像，可选 `--with-local` 清理本地构建产物、`--with-cache` 清理共享 BuildKit 缓存；README 补充新环境从零构建与卸载说明。
 - 构建开关支持集中配置：新增 `.env.example`，复制为 `.env` 后所有 `make` 命令共用一组取值，命令行传入的同名变量仍可临时覆盖。
+- 修正构建期校验：`dirb`、`hakrawler`、`hydra` 的帮助或版本命令在 Kali 中返回非零，改为只校验入口；校验失败时在末尾汇总全部失败工具，便于一次定位。
 
 ## 0.7.1 — 2026-11-25
 

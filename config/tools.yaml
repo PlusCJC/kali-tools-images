@@ -126,7 +126,6 @@ tools:
     description: Dictionary-based web directory and file enumeration
     source: {type: apt}
     runtime: {entrypoint: [dirb]}
-    verify: {type: command, command: [dirb]}
   - id: dirsearch
     name: dirsearch
     category: web
@@ -216,7 +215,6 @@ tools:
     description: Fast crawling that extracts URLs and script sources
     source: {type: apt}
     runtime: {entrypoint: [hakrawler]}
-    verify: {type: command, command: [hakrawler, -h]}
   - id: hashcat
     name: Hashcat
     category: password
@@ -258,7 +256,6 @@ tools:
     description: Online password brute forcing across common protocols
     source: {type: apt}
     runtime: {entrypoint: [hydra]}
-    verify: {type: command, command: [hydra, -h]}
   - id: impacket-scripts
     name: Impacket
     category: windows
