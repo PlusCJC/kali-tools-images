@@ -73,6 +73,8 @@ git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclis
 
 安装阶段通过 BuildKit 缓存挂载复用已下载的 deb 包，并逐个核对锁中的 SHA-256，缓存里存在多个版本时按锁定的版本选取。因此新增或升级工具后的重建只下载缺失的包。缓存由 Docker 管理，占用较大时可执行 `docker builder prune` 清理。
 
+构建期的工具安装与校验按顺序逐个执行，没有并行或并发开关：recipe 逐个安装，校验脚本逐条运行并汇总失败项。加速主要依靠 BuildKit 缓存、apt 包缓存与增量工具锁，重复构建只处理发生变化的工具。
+
 容器默认以 `kali` 用户启动 Bash，使用 Kali 自带的双行提示符。UID 和 GID 均为 `10001`，工作目录为 `/workspace`。需要维护容器时执行 `sudo -i` 进入 root Shell，执行 `exit` 返回。Core 为 `kali` 配置了容器内免密 sudo，构建时通过 `visudo` 验证配置。启用 Docker 的 `no-new-privileges` 时，内核会禁止 sudo 提权。
 
 每个容器首次进入交互式 Bash 或 sh 时会显示一次 `ktools` 使用提示，通过 `sudo -i` 进入 root 时也使用同一显示记录。终端中的 `ktools list`、`search` 和 `verify` 使用表格，`ktools info <工具>` 显示对齐的字段。重定向时，列表和搜索输出 TSV，详情和验证输出 JSON。可用 `--format` 显式选择格式，完整清单使用 `ktools export --json`。
@@ -92,13 +94,15 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 
 make check                                # 校验配置与两份锁
-make lock                                 # 解析工具版本，写出 tools.lock.candidate.json
-git --no-pager diff -- locks/             # 审核候选锁
-make approve-lock
+make lock                                 # 解析工具版本，终端直接打印候选锁与正式锁的差异
+diff -u locks/tools.lock.json locks/tools.lock.candidate.json   # 需要时再逐行核对
+make approve-lock                         # 审核通过后写入正式锁
 make check
 make build                                # 产出 kali-tool-images:core-0.7.1
 make run
 ```
+
+`make lock` 把差异直接写到终端；候选文件 `locks/*.candidate.json` 不入库，因此在 `make approve-lock` 之前 `git diff -- locks/` 看不到任何内容，审核请用上面的 `diff` 或 `make lock` 的输出。
 
 - 首次构建会拉取 `kalilinux/kali-last-release`（约 190MB），`make lock` 需要联网查询 APT 索引，耗时取决于包数量与镜像源。
 - 仓库当前工具锁只覆盖 10 个工具，`make check` 会在工具锁一项报 `lock does not match the selected tools`；先完成 `make lock` 与 `make approve-lock` 才能构建全部 70 个工具。
