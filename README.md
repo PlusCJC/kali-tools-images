@@ -17,7 +17,15 @@ v0.7.1 面向 `linux/amd64` 的单镜像 Core。系统环境使用 Kali 官方 `
 
 共 70 个命令行工具，完整清单由 `ktools list`、`ktools search <词>` 或 `make docs` 生成。分类只使用 `manager/registry.py` 中 `CATEGORIES` 的十个粗粒度取值。镜像不包含 GUI 工具，需要图形界面或浏览器的工具不纳入 Core。
 
-Web 爆破字典默认**不安装**，避免镜像被字典占去近 1 GB。需要时用 `WORDLISTS` 开关启用，`basic` 安装 `wordlists`（含 rockyou 与 dirb 字典），`full` 追加 `seclists`（`/usr/share/seclists`，并为它建立 `/usr/share/wordlists/seclists` 链接）。容器启动提示中的 `wordlists` 一行会显示当前状态与重新构建的方式；未安装字典时，`ffuf`、`gobuster`、`feroxbuster` 等工具需自行指定 `-w`。
+Web 爆破字典默认**不安装**，避免镜像被字典占去近 1 GB；需要时由使用者在容器内自行下载。容器启动提示的 `wordlists` 一行显示当前状态，未安装时直接给出两条下载命令。`ktools dictionaries` 输出同样的状态、下载命令、常用字典路径和 `ffuf` 示例，重定向时输出 JSON：
+
+```sh
+ktools dictionaries
+sudo apt-get update && sudo apt-get install -y seclists
+git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclists
+```
+
+构建期仍可用 `WORDLISTS` 开关把字典固化进镜像：`basic` 安装 `wordlists`（含 rockyou 与 dirb 字典），`full` 追加 `seclists`（`/usr/share/seclists`，并为它建立 `/usr/share/wordlists/seclists` 链接）。未安装字典时，`ffuf`、`gobuster`、`feroxbuster` 等工具需自行指定 `-w`。
 
 ## 两份锁
 

@@ -111,3 +111,25 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(table[0].index("VERSION"), table[2].index("1.2"))
             self.assertEqual(table[0].index("VERSION"), table[3].index("4.99.6-2"))
             self.assertEqual(table[0].index("CATEGORY"), table[3].index("traffic-analysis"))
+
+    def test_dictionary_state_reports_manual_download_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            empty, populated = Path(directory) / "empty", Path(directory) / "populated"
+            empty.mkdir()
+            populated.mkdir()
+            (populated / "directories.txt").write_text("admin\n")
+            with patch.object(inventory, "DICTIONARY_DIRS", (empty, populated)):
+                state = inventory.dictionary_state()
+        self.assertEqual(state["kind"], "dictionary-check")
+        self.assertEqual(state["installed"], [str(populated)])
+        self.assertIn("apt-get install -y seclists", state["install"])
+        self.assertIn("danielmiessler/SecLists", state["clone"])
+        self.assertIn("raft-medium-directories.txt", state["usage"])
+
+    def test_cli_dictionary_hint_needs_no_manifest(self):
+        command = [sys.executable, str(Path(inventory.__file__)), "--manifest", str(Path(inventory.__file__))]
+        state = json.loads(subprocess.check_output([*command, "dictionaries", "--format", "json"]))
+        self.assertEqual(state["schema_version"], 1)
+        self.assertIn("seclists", state["paths"]["directory"])
+        text = subprocess.check_output([*command, "dictionaries", "--format", "text"], text=True)
+        self.assertIn("apt-get install -y seclists", text)

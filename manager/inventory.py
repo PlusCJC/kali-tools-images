@@ -14,6 +14,37 @@ import unicodedata
 
 
 IMAGE_INVENTORY = Path("/opt/kali-pentest/inventory/tools.json")
+DICTIONARY_DIRS = (Path("/usr/share/seclists"), Path("/usr/share/wordlists"))
+DICTIONARY_PATHS = {
+    "directory": "/usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt",
+    "common": "/usr/share/seclists/Discovery/Web-Content/directory-list-2.3-medium.txt",
+    "users": "/usr/share/seclists/Usernames/top-usernames-shortlist.txt",
+}
+
+
+def dictionary_state():
+    """Report dictionary availability and the commands users run to fetch them by hand."""
+    installed = [str(path) for path in DICTIONARY_DIRS if path.is_dir() and any(path.iterdir())]
+    return {
+        "kind": "dictionary-check", "schema_version": 1, "installed": installed,
+        "install": "sudo apt-get update && sudo apt-get install -y seclists",
+        "clone": "git clone --depth 1 https://github.com/danielmiessler/SecLists /workspace/seclists",
+        "paths": DICTIONARY_PATHS,
+        "usage": f"ffuf -w {DICTIONARY_PATHS['directory']}:FUZZ -u http://target/FUZZ",
+    }
+
+
+def show_dictionaries(state):
+    print_columns([
+        ("Dictionaries", ", ".join(state["installed"]) or "not installed"),
+        ("Install", state["install"]),
+        ("Or clone", state["clone"]),
+        ("Usage", state["usage"]),
+    ])
+    print()
+    print_columns(sorted(state["paths"].items()))
+
+
 DEFAULT_OVERRIDES = Path(".config/ktools/overrides.json")
 OVERRIDABLE = ("name", "description")
 
@@ -292,6 +323,8 @@ def main():
     commands.add_parser("export", help="export the complete inventory").add_argument(
         "--json", required=True, action="store_true",
     )
+    dictionaries = commands.add_parser("dictionaries", help="report dictionaries and how to install them")
+    dictionaries.add_argument("--format", choices=("text", "json"))
     verify = commands.add_parser("verify", help="recheck installed tools")
     verify.add_argument("tool_id", nargs="?")
     verify.add_argument("--format", choices=("table", "json"))
@@ -311,6 +344,14 @@ def main():
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(content, encoding="utf-8")
             print(args.output)
+            return 0
+        if args.command == "dictionaries":
+            state = dictionary_state()
+            human = sys.stdout.isatty() if args.format is None else args.format == "text"
+            if human:
+                show_dictionaries(state)
+            else:
+                print_json(state)
             return 0
 
         manifest = read_manifest(args.manifest)
